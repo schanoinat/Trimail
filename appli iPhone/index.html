@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TriMail">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#14223a">
+<title>TriMail</title>
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" type="image/png" href="icone-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{--fond:#f3f5f9;--carte:#fff;--texte:#1d2433;--doux:#6b7385;--bord:#e3e7ef;--bleu:#1a4d8f;--bleu2:#2563eb;
+--vert:#1f9d6b;--orange:#e08a1e;--rouge:#d64545;--violet:#7a52c7;--gris:#8a93a6;--nav:#14223a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding-top:env(safe-area-inset-top);font-family:-apple-system,"Segoe UI",system-ui,Arial,sans-serif;color:var(--texte);background:var(--fond);font-size:15px}
+.appli{display:flex;min-height:100vh}
+nav{width:220px;background:var(--nav);color:#cfd8e8;display:flex;flex-direction:column;padding:18px 12px;flex-shrink:0;position:sticky;top:0;height:100vh}
+.logo{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;color:#fff;padding:4px 10px 22px}
+.logo svg{width:30px;height:30px}
+nav button{all:unset;cursor:pointer;display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:9px;margin-bottom:4px;color:#cfd8e8}
+nav button.actif{background:var(--bleu2);color:#fff}
+nav svg{width:19px;height:19px;flex-shrink:0}
+.pied{margin-top:auto;font-size:12px;color:#8696b3;padding:10px}
+main{flex:1;padding:24px 30px;min-width:0}
+#config{max-width:520px;margin:40px auto;padding:0 18px}
+#config textarea{min-height:110px}
+h1{font-size:22px;margin:0 0 4px}.sous{color:var(--doux);margin:0 0 18px;font-size:14px}
+.grille{display:grid;gap:14px}.g4{grid-template-columns:repeat(4,1fr)}.g2{grid-template-columns:1.4fr 1fr}
+.carte{background:var(--carte);border:1px solid var(--bord);border-radius:14px;padding:16px 18px}
+.carte h3{margin:0 0 12px;font-size:15px}
+.chiffre{font-size:28px;font-weight:700}.libchiffre{color:var(--doux);font-size:13px}
+.bandeau{display:flex;align-items:center;justify-content:space-between;gap:14px;border-radius:14px;padding:14px 18px;margin-bottom:14px;border:1px solid}
+.bandeau.sim{background:#fff7e6;border-color:#f3d39b}.bandeau.reel{background:#e8f7f0;border-color:#a9dfc6}
+.btn{all:unset;cursor:pointer;background:var(--bleu2);color:#fff;padding:10px 16px;border-radius:10px;font-weight:600;display:inline-flex;align-items:center;gap:8px;font-size:14px}
+.btn.second{background:#fff;color:var(--texte);border:1px solid var(--bord)}
+.btn.petit{padding:6px 10px;font-size:13px;font-weight:500}.btn.off{opacity:.5;pointer-events:none}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+.inter{position:relative;width:50px;height:30px;flex-shrink:0;cursor:pointer}
+.inter input{display:none}.inter span{position:absolute;inset:0;background:#c5ccd8;border-radius:15px;transition:.2s}
+.inter span:before{content:"";position:absolute;width:24px;height:24px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.inter input:checked+span{background:var(--vert)}.inter input:checked+span:before{transform:translateX(20px)}
+.ligne{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--bord);gap:12px}
+.ligne:last-child{border-bottom:0}
+.graph{display:flex;align-items:flex-end;gap:8px;height:150px}
+.col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.pile{width:100%;max-width:36px;display:flex;flex-direction:column-reverse;border-radius:6px;overflow:hidden;background:#eef1f6}
+.jour{font-size:11px;color:var(--doux)}.legende{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--doux);margin-top:10px}
+.pastille{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.filtres{display:flex;gap:8px;margin-bottom:12px;overflow-x:auto;padding-bottom:4px}
+.filtres button{all:unset;cursor:pointer;padding:7px 12px;border-radius:20px;border:1px solid var(--bord);background:#fff;font-size:13px;white-space:nowrap}
+.filtres button.actif{background:var(--bleu);color:#fff;border-color:var(--bleu)}
+input[type=search],input[type=text],input[type=number],textarea{font:inherit;font-size:16px;padding:9px 11px;border:1px solid var(--bord);border-radius:9px;background:#fff;width:100%}
+.elem{background:#fff;border:1px solid var(--bord);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.elem .haut{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
+.etiq{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:600;color:#fff;white-space:nowrap}
+.e-pub{background:var(--rouge)}.e-facture{background:var(--vert)}.e-facture_portail{background:var(--orange)}.e-autre{background:var(--gris)}
+.e-desinscription{background:var(--violet)}.e-erreur{background:#222}.e-ajout_purge{background:#b0475f}.e-restauration{background:var(--bleu2)}
+.doux{color:var(--doux);font-size:13px}
+.sujet{margin:2px 0;word-break:break-word}
+textarea{min-height:380px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5}
+.champ{margin-bottom:14px}.champ label{display:block;font-weight:600;margin-bottom:4px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:var(--nav);color:#fff;padding:12px 18px;border-radius:12px;opacity:0;transition:.3s;max-width:90vw;z-index:9;pointer-events:none;text-align:center}
+.toast.vu{opacity:1}
+.spin{width:14px;height:14px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:t 1s linear infinite;display:inline-block}
+@keyframes t{to{transform:rotate(360deg)}}
+.cache{display:none!important}
+.chargement{padding:30px;text-align:center;color:var(--doux)}
+a{color:var(--bleu2)}
+@media (max-width:760px){
+  nav{position:fixed;bottom:0;left:0;right:0;top:auto;width:auto;height:auto;flex-direction:row;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:5}
+  .logo,.pied{display:none}
+  nav button{flex-direction:column;gap:3px;font-size:10.5px;padding:6px 4px;margin:0;flex:1;justify-content:center;align-items:center;text-align:center}
+  nav button.actif{background:none;color:#fff}nav button.actif svg{color:#60a5fa}
+  main{padding:16px 14px 100px}
+  .g4{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}
+  h1{font-size:21px}.chiffre{font-size:26px}
+  .btn{flex:1 1 45%;justify-content:center}
+}
+</style>
+</head>
+<body>
+<div id="config" class="cache">
+  <h1>Configurer TriMail</h1>
+  <p class="sous">Ouvre le mail « TriMail – installer l'appli sur l'iPhone » et touche le bouton « Configurer TriMail ». Si l'appli est déjà sur l'écran d'accueil, copie plutôt le lien du bouton (appui long › Copier le lien) et colle-le ici :</p>
+  <textarea id="t-config" placeholder="https://schanoinat.github.io/trimail/#config=…"></textarea>
+  <div style="margin-top:12px"><button class="btn" id="b-config">Valider</button></div>
+  <p class="doux" id="e-config"></p>
+</div>
+<div class="appli cache" id="appli">
+<nav>
+  <div class="logo"><svg viewBox="0 0 32 32"><rect x="2" y="6" width="28" height="20" rx="4" fill="#2563eb"/><path d="M4 9l12 9 12-9" stroke="#fff" stroke-width="2.4" fill="none"/><circle cx="25" cy="23" r="6" fill="#0ea5e9" stroke="#14223a" stroke-width="1.5"/><path d="M22.3 23l1.9 1.9 3.4-3.6" stroke="#fff" stroke-width="1.8" fill="none"/></svg>TriMail</div>
+  <button data-vue="tableau" class="actif"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Accueil</button>
+  <button data-vue="activite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Activité</button>
+  <button data-vue="factures"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h7M9 17h7"/></svg>Factures</button>
+  <button data-vue="listes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Listes</button>
+  <button data-vue="reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Réglages</button>
+  <div class="pied" id="pied">—</div>
+</nav>
+<main>
+<section id="v-tableau">
+  <h1>TriMail</h1><p class="sous" id="sous-tableau">Chargement…</p>
+  <div id="bandeau" class="bandeau sim"></div>
+  <div class="grille g4" style="margin-bottom:14px">
+    <div class="carte"><div class="chiffre" style="color:var(--rouge)" id="k-pub">–</div><div class="libchiffre">pubs supprimées aujourd'hui</div></div>
+    <div class="carte"><div class="chiffre" style="color:var(--vert)" id="k-fac">–</div><div class="libchiffre">factures aujourd'hui</div></div>
+    <div class="carte"><div class="chiffre" style="color:var(--orange)" id="k-por">–</div><div class="libchiffre">factures à récupérer (7 j)</div></div>
+    <div class="carte"><div class="chiffre" style="color:var(--bleu2)" id="k-aut">–</div><div class="libchiffre">mails rangés aujourd'hui</div></div>
+  </div>
+  <div class="grille g2">
+    <div class="carte"><h3>Les 7 derniers jours</h3><div class="graph" id="graph"></div>
+      <div class="legende"><span><i class="pastille" style="background:var(--rouge)"></i>Pubs</span><span><i class="pastille" style="background:#e9a3a3"></i>Purgées</span><span><i class="pastille" style="background:var(--vert)"></i>Factures</span><span><i class="pastille" style="background:var(--bleu2)"></i>Autres</span></div></div>
+    <div class="carte"><h3>Actions</h3>
+      <div class="actions">
+        <button class="btn" data-cmd="tri">▶ Trier maintenant</button>
+        <button class="btn second" data-cmd="resume">Envoyer un résumé</button>
+        <button class="btn second" data-cmd="apprendre">Apprendre mes libellés</button>
+        <a class="btn second" href="googlegmail://" onclick="setTimeout(()=>location.href='https://mail.google.com/',600)" style="text-decoration:none">Ouvrir Gmail</a>
+      </div>
+      <p class="doux" id="etat-action" style="margin:12px 0 0"></p>
+      <h3 style="margin-top:18px">Automatisme</h3><div id="auto"></div>
+    </div>
+  </div>
+</section>
+
+<section id="v-activite" class="cache">
+  <h1>Activité</h1><p class="sous">30 derniers jours (ce qui a été fait, ou aurait été fait en simulation).</p>
+  <div class="filtres" id="filtres"></div>
+  <input type="search" id="recherche" placeholder="Rechercher un expéditeur ou un objet…" style="margin-bottom:12px">
+  <div id="l-activite"><div class="chargement"><span class="spin"></span></div></div>
+</section>
+
+<section id="v-factures" class="cache">
+  <h1>Factures</h1><p class="sous" id="dossier-fac"></p>
+  <input type="search" id="rech-fac" placeholder="Rechercher (magasin, année, matériel…)" style="margin-bottom:12px">
+  <div id="l-factures"><div class="chargement"><span class="spin"></span></div></div>
+</section>
+
+<section id="v-listes" class="cache">
+  <h1>Listes</h1><p class="sous">Une ligne par élément ; les lignes commençant par # sont des commentaires.</p>
+  <div class="filtres">
+    <button data-liste="purge" class="actif">Purge</button><button data-liste="proteges">Protégés</button>
+    <button data-liste="regles">Mes règles</button><button data-liste="apprises">Règles apprises</button>
+  </div>
+  <div class="carte"><p class="doux" id="aide-liste" style="margin-top:0"></p><textarea id="texte-liste" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    <div style="margin-top:12px"><button class="btn" id="b-liste">Enregistrer</button></div></div>
+</section>
+
+<section id="v-reglages" class="cache">
+  <h1>Réglages</h1><p class="sous">Pris en compte au prochain passage (toutes les 5 minutes).</p>
+  <div class="carte" id="form-reglages"><div class="chargement"><span class="spin"></span></div></div>
+  <div style="margin-top:14px"><button class="btn" id="b-reglages">Enregistrer les réglages</button></div>
+  <div class="carte" style="margin-top:18px"><h3>Cet iPhone</h3><p class="doux" style="margin-top:0">L'appli est reliée à ton script Google par une clé secrète enregistrée sur ce téléphone.</p>
+    <button class="btn second" id="b-oublier">Déconnecter cet iPhone</button></div>
+</section>
+</main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const NOMS={pub:"Publicité",facture:"Facture",facture_portail:"Facture portail",autre:"Rangé",desinscription:"Désinscription",erreur:"Erreur",ajout_purge:"Ajout purge",restauration:"Restauré"};
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// ---------- liaison avec le script Google ----------
+const LECTURES=["tableau","activite","factures","reglages","liste"];
+function lireConfig(){try{return JSON.parse(localStorage.getItem("trimail")||"null");}catch(e){return null;}}
+function decoderConfig(texte){const m=String(texte).match(/config=([A-Za-z0-9_\-=]+)/);const b=(m?m[1]:String(texte).trim()).replace(/-/g,"+").replace(/_/g,"/");
+  const c=JSON.parse(decodeURIComponent(escape(atob(b))));if(!c.url||!c.cle)throw new Error("lien incomplet");return c;}
+async function api(action,donnees={}){const c=lireConfig();if(!c)throw new Error("appli non configurée");
+  let r;
+  if(LECTURES.includes(action)){r=await fetch(c.url+"?"+new URLSearchParams({action,cle:c.cle,...donnees}));}
+  else{r=await fetch(c.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,cle:c.cle,...donnees})});}
+  const j=await r.json();if(!j.ok){if(/Clé invalide/.test(j.erreur)){localStorage.removeItem("trimail");localStorage.setItem("trimail_ignore",location.hash);setTimeout(demarrer,1500);throw new Error("Clé refusée : colle le nouveau lien du mail TriMail");}throw new Error(j.erreur);}
+  return j.resultat;}
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("vu");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("vu"),3500);}
+const dateFr=s=>{if(!s)return"—";const d=new Date(s);return d.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"})+" "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});};
+let D={},filtre="tout",listeCourante="purge";
+
+$$("nav button").forEach(b=>b.onclick=()=>{$$("nav button").forEach(x=>x.classList.remove("actif"));b.classList.add("actif");
+  $$("main section").forEach(s=>s.classList.add("cache"));$("#v-"+b.dataset.vue).classList.remove("cache");window.scrollTo(0,0);
+  ({tableau:chargerTableau,activite:chargerActivite,factures:chargerFactures,listes:chargerListe,reglages:chargerReglages})[b.dataset.vue]();});
+
+async function chargerTableau(){
+  let d; try{d=await api("tableau");}catch(e){$("#sous-tableau").textContent="Erreur : "+e.message;return;}
+  $("#pied").innerHTML=esc(d.adresse)+"<br>"+(d.simulation?"Mode simulation":"Mode réel");
+  $("#sous-tableau").textContent=d.dernier_passage?"Dernier passage : "+dateFr(d.dernier_passage):"Aucun passage enregistré pour l'instant.";
+  const b=$("#bandeau");b.className="bandeau "+(d.simulation?"sim":"reel");
+  b.innerHTML=(d.simulation?`<div><b>Mode simulation</b><div class="doux">Analyse sans rien modifier dans Gmail.</div></div>`
+    :`<div><b>Mode réel actif</b><div class="doux">Tri, suppression des pubs et rangement des factures.</div></div>`)
+    +`<label class="inter"><input type="checkbox" id="i-reel" ${d.simulation?"":"checked"}><span></span></label>`;
+  $("#i-reel").onchange=async e=>{if(e.target.checked&&!confirm("Passer en mode réel ? Les publicités seront réellement mises à la corbeille.")){e.target.checked=false;return;}
+    await api("simulation",{actif:!e.target.checked});toast(e.target.checked?"Mode réel activé":"Retour en simulation");chargerTableau();};
+  const a=d.aujourdhui||{},s=d.semaine||{};
+  $("#k-pub").textContent=a.pub||0;$("#k-fac").textContent=a.facture||0;$("#k-por").textContent=s.facture_portail||0;$("#k-aut").textContent=a.autre||0;
+  const seg=[["pub","var(--rouge)"],["purge","#e9a3a3"],["facture","var(--vert)"],["autre","var(--bleu2)"]];
+  const max=Math.max(1,...d.jours.map(j=>seg.reduce((t,[k])=>t+(j[k]||0),0)));
+  $("#graph").innerHTML=d.jours.map(j=>{const tot=seg.reduce((t,[k])=>t+(j[k]||0),0);
+    return `<div class="col"><div class="doux">${tot||""}</div><div class="pile" style="height:${Math.max(4,tot/max*115)}px">${seg.map(([k,c])=>j[k]?`<div style="height:${j[k]/tot*100}%;background:${c}"></div>`:"").join("")}</div><div class="jour">${new Date(j.jour+"T12:00").toLocaleDateString("fr-FR",{weekday:"short",day:"numeric"})}</div></div>`}).join("");
+  $("#auto").innerHTML=`<div class="ligne"><div><b>Tri toutes les 5 minutes</b><div class="doux">${d.automatique?"Actif, même PC éteint":"En pause"}</div></div><label class="inter"><input type="checkbox" id="i-auto" ${d.automatique?"checked":""}><span></span></label></div>
+    <div class="ligne"><div><b>Résumés 7h30 et 19h</b><div class="doux">${d.resumes?"Actifs (mail + notification)":"Non installés : lancer « installer »"}</div></div></div>`;
+  $("#i-auto").onchange=async e=>{await api("automatique",{actif:e.target.checked});toast(e.target.checked?"Tri automatique réactivé":"Tri automatique en pause");chargerTableau();};
+}
+$$("[data-cmd]").forEach(b=>b.onclick=async()=>{const c=b.dataset.cmd;$$("[data-cmd]").forEach(x=>x.classList.add("off"));
+  $("#etat-action").innerHTML=`<span class="spin"></span> En cours… (jusqu'à 1 minute)`;
+  try{const r=await api("lancer",{commande:c});$("#etat-action").textContent="✓ Terminé : "+r;}catch(e){$("#etat-action").textContent="✗ "+e.message;}
+  $$("[data-cmd]").forEach(x=>x.classList.remove("off"));chargerTableau();});
+
+async function chargerActivite(){D.activite=await api("activite");const n={tout:D.activite.length};D.activite.forEach(e=>n[e.action]=(n[e.action]||0)+1);
+  $("#filtres").innerHTML=["tout","pub","facture","facture_portail","autre","desinscription","erreur"].map(k=>`<button data-f="${k}" class="${k===filtre?"actif":""}">${k==="tout"?"Tout":NOMS[k]} (${n[k]||0})</button>`).join("");
+  $$("[data-f]").forEach(b=>b.onclick=()=>{filtre=b.dataset.f;chargerActivite();});afficherActivite();}
+function afficherActivite(){const q=$("#recherche").value.toLowerCase();
+  const l=D.activite.filter(e=>(filtre==="tout"||e.action===filtre)&&(!q||((e.nom||"")+(e.expediteur||"")+(e.sujet||"")).toLowerCase().includes(q)));
+  $("#l-activite").innerHTML=l.map(e=>{const d=e.detail||{};let det="";
+    if(e.action==="facture")det=(d.fichiers||[]).map(f=>`<div class="doux">📄 ${esc(f)}</div>`).join("");
+    else if(e.action==="desinscription")det=`<div class="doux">${esc(d.detail||"")}</div>`;
+    else if(e.action==="erreur")det=`<div class="doux">${esc(typeof d==="string"?d:JSON.stringify(d))}</div>`;
+    else if(e.action==="autre"&&d.libelle)det=`<div class="doux">→ ${esc(d.libelle)}</div>`;
+    else if(e.action==="pub")det=`<div class="doux">${esc((d.raisons||[]).join(", "))}</div>`;
+    let btn="";if(e.action==="pub"||e.action==="ajout_purge"){btn=`<button class="btn second petit" data-proteger="${esc(e.expediteur)}">Pas une pub</button>`;
+      if(e.action==="pub"&&e.simulation==="non"&&e.fil)btn+=` <button class="btn second petit" data-restaurer="${esc(e.fil)}" data-exp="${esc(e.expediteur)}">Restaurer</button>`;}
+    return `<div class="elem"><div class="haut"><span class="etiq e-${e.action}">${NOMS[e.action]||e.action}</span><span class="doux">${dateFr(e.horodatage)}${e.simulation==="oui"?" · simulation":""}</span></div>
+      <b>${esc(e.nom||e.expediteur||"")}</b> ${e.nom&&e.expediteur?`<span class="doux">${esc(e.expediteur)}</span>`:""}<div class="sujet">${esc(e.sujet||"")}</div>${det}${btn?`<div style="margin-top:8px">${btn}</div>`:""}</div>`}).join("")
+    ||`<div class="chargement">Rien à afficher.</div>`;
+  $$("[data-proteger]").forEach(b=>b.onclick=async()=>{await api("proteger",{adresse:b.dataset.proteger});toast(b.dataset.proteger+" ne sera plus traité comme pub");});
+  $$("[data-restaurer]").forEach(b=>b.onclick=async()=>{b.classList.add("off");try{const ok=await api("restaurer",{fil:b.dataset.restaurer,adresse:b.dataset.exp});toast(ok?"Mail remis dans la boîte de réception":"Mail introuvable");}catch(e){toast("Erreur : "+e.message);}});}
+$("#recherche").oninput=afficherActivite;
+
+async function chargerFactures(){const d=await api("factures");D.factures=d.fichiers;
+  $("#dossier-fac").innerHTML=`${d.fichiers.length} factures dans le dossier Drive « <a href="${esc(d.url)}">${esc(d.dossier)}</a> »`;afficherFactures();}
+function afficherFactures(){const q=$("#rech-fac").value.toLowerCase();
+  $("#l-factures").innerHTML=D.factures.filter(f=>!q||f.nom.toLowerCase().includes(q)).map(f=>`<a class="elem" style="display:block;text-decoration:none;color:inherit" href="${esc(f.url)}">📄 ${esc(f.nom)} <span class="doux">· ${(f.taille/1024).toFixed(0)} Ko</span></a>`).join("")||`<div class="chargement">Aucune facture.</div>`;}
+$("#rech-fac").oninput=afficherFactures;
+
+const AIDES={purge:"Expéditeurs dont tous les mails partent à la corbeille : adresse | statut | date | remarque. Domaine entier : @exemple.fr",
+ proteges:"Adresses ou domaines (@exemple.fr) jamais traités comme pub.",regles:"expéditeur | libellé Gmail (ex. @sncf.fr | Mail/SNCF). Prioritaire sur les règles apprises.",
+ apprises:"Générée par « Apprendre mes libellés ». Lecture seule : recopier une ligne dans « Mes règles » pour la modifier."};
+$$("[data-liste]").forEach(b=>b.onclick=()=>{listeCourante=b.dataset.liste;$$("[data-liste]").forEach(x=>x.classList.toggle("actif",x===b));chargerListe();});
+async function chargerListe(){$("#texte-liste").value="Chargement…";$("#texte-liste").value=await api("liste",{nom:listeCourante});$("#aide-liste").textContent=AIDES[listeCourante];
+  const ro=listeCourante==="apprises";$("#texte-liste").readOnly=ro;$("#b-liste").classList.toggle("off",ro);}
+$("#b-liste").onclick=async()=>{try{await api("enregistrerListe",{nom:listeCourante,texte:$("#texte-liste").value});toast("Liste enregistrée");}catch(e){toast("Erreur : "+e.message);}};
+
+const CHAMPS=[["SEUIL_PUB","Sévérité anti-pub","4 = prudent, 3 = plus sévère","number"],["JOURS_ARCHIVAGE","Archivage après (jours)","","number"],
+ ["MAX_FILS","Mails traités par passage","","number"],["CLASSER_PAR_LIBELLE","Ranger dans mes libellés","","bool"],["ARCHIVER_APRES_CLASSEMENT","Retirer de la boîte les mails rangés","","bool"],
+ ["VIDER_SPAM","Vider le spam","","bool"],["AJOUT_AUTO_PURGE","Ajouter les nouveaux expéditeurs pub à la purge","","bool"],["DESINSCRIPTION_AUTO","Désinscription automatique","","bool"],
+ ["DESINSCRIPTION_MAIL","Désinscription par mail autorisée","","bool"],["MAX_DESINSCRIPTIONS","Désinscriptions max par passage","","number"],
+ ["NTFY_CANAL","Canal ntfy (notification iPhone)","Nom long et difficile à deviner","text"]];
+async function chargerReglages(){const r=await api("reglages");
+  $("#form-reglages").innerHTML=CHAMPS.map(([k,l,a,t])=>t==="bool"?`<div class="ligne"><b>${l}</b><label class="inter"><input type="checkbox" data-r="${k}" ${/^(oui|yes|1|vrai|true)$/i.test(r[k])?"checked":""}><span></span></label></div>`
+   :`<div class="champ"><label>${l}</label><input type="${t}" data-r="${k}" value="${esc(r[k])}">${a?`<div class="doux">${a}</div>`:""}</div>`).join("");}
+$("#b-reglages").onclick=async()=>{const v={};$$("[data-r]").forEach(i=>v[i.dataset.r]=i.type==="checkbox"?(i.checked?"oui":"non"):i.value);await api("enregistrerReglages",{valeurs:v});toast("Réglages enregistrés");};
+
+function demarrer(){
+  // lien du mail : utilisé seulement si l'appli n'est pas encore configurée (et pas après « Déconnecter »)
+  if(!lireConfig()&&location.hash.includes("config=")&&localStorage.getItem("trimail_ignore")!==location.hash){
+    try{localStorage.setItem("trimail",JSON.stringify(decoderConfig(location.hash)));}catch(e){}}
+  if(!lireConfig()){$("#config").classList.remove("cache");$("#appli").classList.add("cache");return;}
+  $("#config").classList.add("cache");$("#appli").classList.remove("cache");chargerTableau();}
+$("#b-config").onclick=()=>{try{localStorage.removeItem("trimail_ignore");localStorage.setItem("trimail",JSON.stringify(decoderConfig($("#t-config").value)));demarrer();}catch(e){$("#e-config").textContent="Lien non reconnu : "+e.message;}};
+$("#b-oublier").onclick=()=>{if(confirm("Déconnecter cet iPhone ? Il faudra rouvrir le lien du mail TriMail.")){localStorage.removeItem("trimail");localStorage.setItem("trimail_ignore",location.hash);demarrer();}};
+demarrer();setInterval(()=>{if(!$("#v-tableau").classList.contains("cache")&&!document.hidden)chargerTableau();},60000);
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "TriMail",
+  "short_name": "TriMail",
+  "display": "standalone",
+  "background_color": "#f3f5f9",
+  "theme_color": "#14223a",
+  "lang": "fr",
+  "icons": [
+    {"src": "icone-180.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "icone-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

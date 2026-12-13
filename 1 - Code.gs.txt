@@ -1,0 +1,676 @@
+/**
+ * TriMail – version Google (Apps Script)
+ * Tourne sur les serveurs de Google, 24 h/24, même PC éteint.
+ *
+ * Installation : coller ce fichier dans Code.gs, enregistrer, choisir la fonction
+ * « installer » puis cliquer sur Exécuter. Ensuite Déployer › Application Web,
+ * puis exécuter « envoyerLienIphone » (voir le guide).
+ *
+ * Fonctions utiles (menu déroulant en haut de l'éditeur) :
+ *   installer   – crée les déclencheurs (tri toutes les 5 min, résumés 7h30 / 19h)
+ *   trier       – un passage de tri immédiat
+ *   apprendre   – déduit « expéditeur → libellé » de tes rangements Gmail
+ *   resumeMatin / resumeSoir – envoie un résumé tout de suite
+ *   envoyerLienIphone – t'envoie par mail le lien qui configure l'appli iPhone
+ *   nouvelleCle – change la clé secrète de l'appli
+ *   desinstaller – supprime les déclencheurs
+ */
+
+// ======================= RÉGLAGES PAR DÉFAUT =========================
+// Modifiables ensuite depuis le tableau de bord (onglet Réglages).
+const REGLAGES_DEFAUT = {
+  SIMULATION: 'oui',            // oui = analyse sans rien modifier dans Gmail
+  SEUIL_PUB: '4',               // 4 prudent, 3 plus sévère
+  JOURS_ARCHIVAGE: '30',
+  MAX_FILS: '60',               // fils traités par passage
+  AJOUT_AUTO_PURGE: 'oui',
+  DESINSCRIPTION_AUTO: 'oui',
+  DESINSCRIPTION_MAIL: 'oui',
+  MAX_DESINSCRIPTIONS: '5',
+  VIDER_SPAM: 'oui',
+  CLASSER_PAR_LIBELLE: 'oui',
+  ARCHIVER_APRES_CLASSEMENT: 'non',
+  ID_DOSSIER_FACTURES: '1h35_d6_6mgRAFBGv7DfKC2onazEElSYc',   // dossier Drive « Factures »
+  ID_LISTE_PURGE: '15IEjrAKxythasEQTeg2gykCllglWphr0',        // « Expéditeurs pub - liste de purge.txt »
+  NTFY_CANAL: '',
+};
+const LIB = {
+  traite: 'Mail/Agent traité',
+  factures: 'Mail/Factures',
+  pub: 'Mail/00 - Publicité',
+  portail: 'Mail/Agent PC à faire',
+};
+const FUSEAU = 'Europe/Paris';
+const DUREE_MAX_MS = 4.5 * 60 * 1000;   // Google coupe un script à 6 min
+
+// ======================= OUTILS ======================================
+const P = () => PropertiesService.getScriptProperties();
+function reglage(cle) { const v = P().getProperty(cle); return v === null ? REGLAGES_DEFAUT[cle] : v; }
+function oui(cle) { return /^(oui|yes|1|vrai|true)$/i.test(String(reglage(cle)).trim()); }
+function simulation() { return oui('SIMULATION'); }
+function sansAccents(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+function maintenant() { return Utilities.formatDate(new Date(), FUSEAU, "yyyy-MM-dd'T'HH:mm:ss"); }
+function libelle(nom, creer) {
+  let l = GmailApp.getUserLabelByName(nom);
+  if (!l && creer && !simulation()) l = GmailApp.createLabel(nom);
+  return l;
+}
+
+/** Dossier Drive « TriMail » (listes, journal). */
+function dossierTriMail() {
+  const id = P().getProperty('ID_DOSSIER_TRIMAIL');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) { /* recréé */ } }
+  const d = DriveApp.createFolder('TriMail');
+  P().setProperty('ID_DOSSIER_TRIMAIL', d.getId());
+  return d;
+}
+
+const LISTES = {
+  proteges: { prop: 'ID_PROTEGES', nom: 'TriMail - expéditeurs protégés.txt', defaut:
+    '# Expéditeurs JAMAIS traités comme publicité (adresse ou @domaine, un par ligne)\n' +
+    '@gouv.fr\n@impots.gouv.fr\n@ameli.fr\n@caf.fr\n@urssaf.fr\n@ants.gouv.fr\n@socgen.com\n@sogecap.com\n' +
+    '@sogessur.fr\n@qualiconsult.fr\n@laposte.fr\n@notaires.fr\n' },
+  regles: { prop: 'ID_REGLES', nom: 'TriMail - mes règles de rangement.txt', defaut:
+    '# Une règle par ligne : expéditeur (adresse ou @domaine) | libellé Gmail\n# Exemple : @sncf.fr | Mail/SNCF\n' },
+  apprises: { prop: 'ID_APPRISES', nom: 'TriMail - règles apprises.txt', defaut:
+    '# Généré par la fonction « apprendre » (écrasé à chaque apprentissage)\n' },
+  purge: { prop: 'ID_LISTE_PURGE', nom: 'Expéditeurs pub - liste de purge.txt', defaut:
+    '# Expéditeurs publicitaires : adresse | statut | date | remarque\n' },
+};
+
+function fichierListe(nom) {
+  const def = LISTES[nom];
+  const id = P().getProperty(def.prop) || REGLAGES_DEFAUT[def.prop];
+  if (id) { try { return DriveApp.getFileById(id); } catch (e) { /* recréé */ } }
+  const f = dossierTriMail().createFile(def.nom, def.defaut, MimeType.PLAIN_TEXT);
+  P().setProperty(def.prop, f.getId());
+  return f;
+}
+function lireListe(nom) { return fichierListe(nom).getBlob().getDataAsString('UTF-8'); }
+function ecrireListe(nom, texte) { fichierListe(nom).setContent(texte); }
+function lignesUtiles(texte) {
+  return texte.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+}
+
+function correspond(adresse, cle) {
+  adresse = adresse.toLowerCase(); cle = cle.toLowerCase();
+  if (!cle.startsWith('@')) return adresse === cle;
+  const dom = adresse.split('@').pop(), d = cle.slice(1);
+  return dom === d || dom.endsWith('.' + d);
+}
+
+class ListePurge {
+  constructor() {
+    this.entete = []; this.entrees = {};
+    for (const l of lireListe('purge').split(/\r?\n/)) {
+      if (!l.trim()) continue;
+      if (l.trim().startsWith('#')) { this.entete.push(l); continue; }
+      const c = l.split('|').map(x => x.trim()); while (c.length < 4) c.push('');
+      this.entrees[c[0].toLowerCase()] = c.slice(0, 4);
+    }
+    this.modifiee = false;
+  }
+  contient(a) { return Object.keys(this.entrees).some(k => correspond(a, k)); }
+  ajouter(a, remarque) {
+    if (this.contient(a)) return;
+    this.entrees[a.toLowerCase()] = [a.toLowerCase(), 'à désinscrire', maintenant().slice(0, 10), remarque || ''];
+    this.modifiee = true;
+  }
+  statut(a) { return (this.entrees[a.toLowerCase()] || [])[1] || ''; }
+  changerStatut(a, s) { if (this.entrees[a.toLowerCase()]) { this.entrees[a.toLowerCase()][1] = s; this.modifiee = true; } }
+  retirer(a) { if (this.entrees[a.toLowerCase()]) { delete this.entrees[a.toLowerCase()]; this.modifiee = true; } }
+  enregistrer() {
+    if (!this.modifiee) return;
+    ecrireListe('purge', this.entete.concat(Object.values(this.entrees).map(v => v.join(' | '))).join('\n') + '\n');
+  }
+}
+
+function listeProtegee() {
+  const moi = Session.getEffectiveUser().getEmail().toLowerCase();
+  const el = lignesUtiles(lireListe('proteges')).map(x => x.toLowerCase()).concat([moi]);
+  return { contient: a => el.some(k => correspond(a, k)) };
+}
+
+function reglesLibelles() {
+  const r = [];
+  for (const nom of ['regles', 'apprises']) {           // les règles personnelles d'abord
+    for (const l of lignesUtiles(lireListe(nom))) {
+      const i = l.indexOf('|');
+      if (i > 0) r.push([l.slice(0, i).trim().toLowerCase(), l.slice(i + 1).trim()]);
+    }
+  }
+  return a => { const x = r.find(([k]) => correspond(a, k)); return x ? x[1] : null; };
+}
+
+// ======================= JOURNAL (Google Sheets) ====================
+const COLONNES = ['horodatage', 'action', 'simulation', 'fil', 'expediteur', 'nom', 'sujet', 'detail'];
+function feuilleJournal() {
+  let id = P().getProperty('ID_JOURNAL'), ss = null;
+  if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
+  if (!ss) {
+    ss = SpreadsheetApp.create('TriMail - Journal');
+    DriveApp.getFileById(ss.getId()).moveTo(dossierTriMail());
+    P().setProperty('ID_JOURNAL', ss.getId());
+    const f = ss.getSheets()[0]; f.setName('Journal');
+    f.appendRow(COLONNES); f.setFrozenRows(1); f.getRange('A1:H1').setFontWeight('bold');
+  }
+  return ss.getSheetByName('Journal');
+}
+let LIGNES_JOURNAL = [];
+function journal(action, infos) {
+  infos = infos || {};
+  // l'apostrophe force Google Sheets à garder du texte (pas de conversion en date ni de formule)
+  const t = v => "'" + String(v === undefined || v === null ? '' : v).slice(0, 2000);
+  LIGNES_JOURNAL.push([maintenant(), action, simulation() ? 'oui' : 'non', infos.fil || '', infos.expediteur || '',
+    infos.nom || '', infos.sujet || '', typeof infos.detail === 'string' ? infos.detail : JSON.stringify(infos.detail || '')].map(t));
+}
+function viderJournal() {
+  if (!LIGNES_JOURNAL.length) return;
+  const f = feuilleJournal();
+  f.getRange(f.getLastRow() + 1, 1, LIGNES_JOURNAL.length, COLONNES.length).setValues(LIGNES_JOURNAL);
+  LIGNES_JOURNAL = [];
+}
+function lireJournal(depuis) {
+  const f = feuilleJournal(), n = f.getLastRow();
+  if (n < 2) return [];
+  const debut = Math.max(2, n - 3000);
+  const v = f.getRange(debut, 1, n - debut + 1, COLONNES.length).getDisplayValues();
+  return v.filter(r => r[0] >= depuis).map(r => {
+    const o = {}; COLONNES.forEach((c, i) => o[c] = r[i]);
+    try { o.detail = o.detail ? JSON.parse(o.detail) : ''; } catch (e) { /* texte simple */ }
+    return o;
+  });
+}
+
+// ======================= CLASSEMENT ==================================
+const PUB = 'PUB', FACTURE = 'FACTURE', PORTAIL = 'FACTURE_PORTAIL', AUTRE = 'AUTRE';
+const RE_FACTURE_SUJET = /\b(facture|factures|facturation|invoice|recu|receipt|ticket de caisse|ticket de vente|note d'honoraires|avis d'echeance|echeancier|votre avoir|justificatif de paiement)\b/;
+const RE_FACTURE_FORTE = /\b(facture|invoice|recu de paiement|ticket de caisse|receipt)\b/;
+const RE_FICHIER_FACTURE = /(factur|invoice|recu|receipt|ticket|avoir|bill)/;
+const RE_PORTAIL = /(disponible|espace client|en ligne|consultez|consulter|telecharg|est prete|vient d'etre emise)/;
+const RE_PUB_SUJET = /(\bpromo|\bsoldes?\b|-\s?\d{1,2}\s?%|\d{1,2}\s?% de remise|code promo|offre speciale|offres? exclusive|vente privee|ventes privees|black friday|cyber monday|french days|derniers jours|derniere chance|jusqu'a -|livraison offerte|newsletter|nouveautes|bon plan|bons plans|a ne pas manquer|jeu-concours|jeu concours|cadeau offert|reduction|reductions|donnez votre avis|votre avis compte|notez votre|evaluez|laissez un avis|que pensez-vous|satisfaction)/;
+const RE_TRANSACTIONNEL = /(votre commande|commande n|confirmation de commande|expedi|livraison prevue|votre colis|suivi de colis|rendez-vous|rdv|mot de passe|code de verification|code de securite|connexion|securite de votre compte|\bfacture|paiement|remboursement|reservation|billet|e-billet|convocation|resiliation|contrat|echeance|prelevement|attestation|releve)/;
+const RE_EXP_AUTO = /^(no-?reply|noreply|ne-pas-repondre|newsletter|news|info|infos|marketing|promo|offres?|contact|hello|bonjour|communication|mailing|email|e-mail)\b/;
+const RE_NON_HUMAIN = /^(no-?reply|ne-?pas-?repondre|donotreply|do-not-reply|newsletter|news|marketing|notifications?|alertes?|mailer-daemon|postmaster)\b/;
+const ENTETES_EMAILING = ['X-Campaign', 'X-Mailjet-Campaign', 'X-SG-EID', 'X-MC-User', 'X-Sendinblue-Campaign',
+  'X-Brevo-Campaign', 'X-Mailgun-Tag', 'X-CSA-Complaints', 'Feedback-ID'];
+
+function infos(msg) {
+  const de = msg.getFrom() || '';
+  const m = de.match(/<([^>]+)>/);
+  const adresse = (m ? m[1] : de).trim().toLowerCase();
+  const nom = m ? de.slice(0, de.indexOf('<')).replace(/["']/g, '').trim() : '';
+  return { msg, adresse, nom, sujet: msg.getSubject() || '' };
+}
+function entete(msg, nom) { try { return msg.getHeader(nom) || ''; } catch (e) { return ''; } }
+
+function piecesPdf(msg) {
+  return msg.getAttachments({ includeInlineImages: false, includeAttachments: true }).filter(a =>
+    a.getContentType() === 'application/pdf' || /\.pdf$/i.test(a.getName() || ''));
+}
+
+function scorePub(inf, promo) {
+  const msg = inf.msg, sujet = sansAccents(inf.sujet);
+  let score = 0; const raisons = [];
+  if (entete(msg, 'List-Unsubscribe')) { score += 2; raisons.push('lien de désinscription'); }
+  if (entete(msg, 'List-Unsubscribe-Post')) { score += 1; raisons.push('désinscription en un clic'); }
+  const prec = entete(msg, 'Precedence').toLowerCase();
+  if (['bulk', 'list', 'junk'].includes(prec)) { score += 1; raisons.push('envoi de masse'); }
+  if (promo) { score += 2; raisons.push('onglet Promotions Gmail'); }
+  if (RE_PUB_SUJET.test(sujet)) { score += 2; raisons.push("vocabulaire commercial dans l'objet"); }
+  if (RE_EXP_AUTO.test(inf.adresse.split('@')[0])) { score += 1; raisons.push("adresse d'envoi automatique"); }
+  if (ENTETES_EMAILING.some(h => entete(msg, h))) { score += 1; raisons.push("plateforme d'e-mailing"); }
+  if (RE_TRANSACTIONNEL.test(sujet)) { score -= 4; raisons.push('objet transactionnel'); }
+  return { score, raisons };
+}
+
+function classer(inf, ctx) {
+  const sujet = sansAccents(inf.sujet);
+  const protege = ctx.proteges.contient(inf.adresse);
+  if (!protege && ctx.purge.contient(inf.adresse)) return { cat: PUB, raisons: ['expéditeur de la liste de purge'] };
+  const pdfs = piecesPdf(inf.msg);
+  const pdfsFacture = pdfs.filter(p => RE_FICHIER_FACTURE.test(sansAccents(p.getName())));
+  if (pdfs.length && (RE_FACTURE_SUJET.test(sujet) || pdfsFacture.length))
+    return { cat: FACTURE, raisons: ['facture avec PDF joint'], pdfs: pdfsFacture.length ? pdfsFacture : pdfs };
+  if (RE_FACTURE_FORTE.test(sujet) && !pdfs.length) {
+    const corps = sansAccents((inf.msg.getPlainBody() || '').slice(0, 3000));
+    if (RE_PORTAIL.test(sujet) || RE_PORTAIL.test(corps)) return { cat: PORTAIL, raisons: ["facture sur l'espace client"] };
+  }
+  if (protege) return { cat: AUTRE, raisons: ['expéditeur protégé'] };
+  const s = scorePub(inf, ctx.promo);
+  return { cat: s.score >= Number(reglage('SEUIL_PUB')) ? PUB : AUTRE, score: s.score, raisons: s.raisons };
+}
+
+function estHumain(inf) {
+  const m = inf.msg;
+  if (entete(m, 'List-Unsubscribe') || ['bulk', 'list', 'junk'].includes(entete(m, 'Precedence').toLowerCase())) return false;
+  const auto = entete(m, 'Auto-Submitted').toLowerCase();
+  if (auto && auto !== 'no') return false;
+  return !RE_NON_HUMAIN.test(inf.adresse.split('@')[0]);
+}
+
+// ======================= FACTURES ====================================
+const INTERDITS = /[\\/:*?"<>|\r\n\t]+/g;
+const BRUIT_SUJET = /\b(re|tr|fw|fwd)\s*:|\bvotre\b|\bvos\b|\bnouvelle\b|\bfactures?\b|\binvoice\b|\breçu\b|\brecu\b|\breceipt\b|\bticket de caisse\b|\bdisponibles?\b|\bn[°o]\s*[\w-]+|\bnuméro\s*[\w-]+|\bdu\s+\d{1,2}\/\d{1,2}\/\d{2,4}|\bde\b|\bdu\b|\bla\b|\ble\b|\bles\b|\bpour\b|\bcommande\b|\bconfirmation\b|\bmerci\b/gi;
+function nettoyer(s, n) {
+  return String(s || '').replace(INTERDITS, ' ').replace(/\s+/g, ' ').replace(/^[ .\-_,;]+|[ .\-_,;]+$/g, '')
+    .slice(0, n || 50).replace(/^[ .\-_,;]+|[ .\-_,;]+$/g, '');
+}
+function magasin(inf) {
+  let nom = inf.nom.replace(/\b(service client(s)?|facturation|no-?reply|ne pas répondre|via .*)$/i, '').trim();
+  if (!nom || nom.includes('@')) {
+    const parties = inf.adresse.split('@').pop().split('.').filter(d =>
+      !['mail', 'email', 'e', 'news', 'info', 'noreply', 'notification', 'com', 'fr', 'net', 'org', 'eu', 'co', 'uk', 'be'].includes(d));
+    nom = parties.length ? parties[parties.length - 1] : inf.adresse.split('@').pop();
+    nom = nom.charAt(0).toUpperCase() + nom.slice(1);
+  }
+  return nettoyer(nom, 30) || 'Inconnu';
+}
+function materiel(inf, nomPdf) {
+  let m = nettoyer(inf.sujet.replace(BRUIT_SUJET, ' '), 50);
+  if (m.length < 3) m = nettoyer(String(nomPdf).replace(/\.pdf$/i, '').replace(/_/g, ' '), 50);
+  return m || 'Facture';
+}
+function enregistrerFactures(inf, pdfs) {
+  const dossier = DriveApp.getFolderById(reglage('ID_DOSSIER_FACTURES'));
+  const base = Utilities.formatDate(inf.msg.getDate(), FUSEAU, 'yyyy-MM-dd') + ' - ' + magasin(inf) + ' - ';
+  const noms = [];
+  pdfs.forEach((p, i) => {
+    let mat = materiel(inf, p.getName());
+    if (pdfs.length > 1) {
+      const autre = nettoyer(p.getName().replace(/\.pdf$/i, '').replace(/_/g, ' '), 30);
+      mat = autre && !mat.toLowerCase().includes(autre.toLowerCase()) ? mat + ' - ' + autre : mat + ' (' + (i + 1) + ')';
+    }
+    const nom = base + mat + '.pdf';
+    if (!dossier.getFilesByName(nom).hasNext() && !simulation()) dossier.createFile(p.copyBlob().setName(nom));
+    noms.push(nom);
+  });
+  return noms;
+}
+
+// ======================= DÉSINSCRIPTION ==============================
+function desinscrire(msg) {
+  const brut = entete(msg, 'List-Unsubscribe').replace(/\s+/g, '');
+  const liens = (brut.match(/<([^>]+)>/g) || []).map(x => x.slice(1, -1));
+  const https = liens.filter(l => /^https:\/\//i.test(l)), mailto = liens.filter(l => /^mailto:/i.test(l));
+  const unClic = /one-click/i.test(entete(msg, 'List-Unsubscribe-Post'));
+  if (https.length && unClic) {
+    try {
+      const r = UrlFetchApp.fetch(https[0], { method: 'post', payload: 'List-Unsubscribe=One-Click',
+        contentType: 'application/x-www-form-urlencoded', muteHttpExceptions: true, followRedirects: true });
+      if (r.getResponseCode() >= 200 && r.getResponseCode() < 300) return [true, 'désinscrit (un clic)'];
+      if (!(mailto.length && oui('DESINSCRIPTION_MAIL'))) return [false, 'échec un clic (HTTP ' + r.getResponseCode() + ')'];
+    } catch (e) {
+      if (!(mailto.length && oui('DESINSCRIPTION_MAIL'))) return [false, 'échec un clic'];
+    }
+  }
+  if (mailto.length && oui('DESINSCRIPTION_MAIL')) {
+    try {
+      const u = mailto[0].slice(7), i = u.indexOf('?');
+      const dest = decodeURIComponent(i < 0 ? u : u.slice(0, i));
+      const q = {}; (i < 0 ? '' : u.slice(i + 1)).split('&').forEach(kv => { const [k, v] = kv.split('='); if (k) q[k.toLowerCase()] = decodeURIComponent(v || ''); });
+      GmailApp.sendEmail(dest, q.subject || 'unsubscribe', q.body || 'unsubscribe');
+      return [true, 'désinscrit (mail envoyé)'];
+    } catch (e) { return [false, 'échec mail']; }
+  }
+  return [false, https.length ? 'désinscription impossible (page à remplir)' : 'désinscription impossible (aucun lien)'];
+}
+
+// ======================= PASSAGE DE TRI ==============================
+function trier() {
+  const verrou = LockService.getScriptLock();
+  if (!verrou.tryLock(5000)) return;
+  const debut = Date.now(), stats = {};
+  const compter = (k, n) => stats[k] = (stats[k] || 0) + (n === undefined ? 1 : n);
+  try {
+    const sim = simulation();
+    const libTraite = libelle(LIB.traite, true), libFactures = libelle(LIB.factures, true),
+      libPortail = libelle(LIB.portail, true);
+    const purge = new ListePurge(), proteges = listeProtegee(), regle = reglesLibelles();
+
+    // ---------- 1. Purge ----------
+    const lp = libelle(LIB.pub, false);
+    if (lp) { const t = lp.getThreads(0, 100); if (t.length) { if (!sim) GmailApp.moveThreadsToTrash(t); compter('purge', t.length); } }
+    // le spam part à la corbeille même en mode simulation (choix de Seb, 10/12/2026)
+    if (oui('VIDER_SPAM')) { const t = GmailApp.getSpamThreads(0, 100); if (t.length) { GmailApp.moveThreadsToTrash(t); compter('purge', t.length); } }
+    const adresses = Object.keys(purge.entrees).filter(a => !proteges.contient(a.startsWith('@') ? 'x' + a : a));
+    for (let i = 0; i < adresses.length; i += 20) {
+      const q = '(' + adresses.slice(i, i + 20).map(a => 'from:' + a.replace(/^@/, '')).join(' OR ') +
+        ') -is:starred -filename:pdf -label:mail-factures';
+      const t = GmailApp.search(q, 0, 100);
+      if (t.length) { if (!sim) GmailApp.moveThreadsToTrash(t); compter('purge', t.length); }
+    }
+    if (stats.purge) journal('purge', { detail: { nombre: stats.purge } });
+
+    // ---------- 2. Nouveaux mails ----------
+    const vusSim = sim ? new Set(JSON.parse(P().getProperty('SIM_VUS') || '[]')) : null;
+    const promos = new Set(GmailApp.search('in:inbox category:promotions', 0, 100).map(t => t.getId()));
+    const aTraiter = GmailApp.search('in:inbox', 0, 200).filter(t =>
+      !t.getLabels().some(l => l.getName() === LIB.traite) && !(vusSim && vusSim.has(t.getId())))
+      .slice(0, Number(reglage('MAX_FILS')));
+    const aDesinscrire = {};
+    for (const fil of aTraiter) {
+      if (Date.now() - debut > DUREE_MAX_MS) break;
+      try {
+        const msgs = fil.getMessages(), ctx = { purge, proteges, promo: promos.has(fil.getId()) };
+        const res = msgs.map(m => { const inf = infos(m); return { inf, r: classer(inf, ctx) }; });
+        const dernier = res[res.length - 1];
+        const commun = { fil: fil.getId(), expediteur: dernier.inf.adresse, nom: dernier.inf.nom, sujet: dernier.inf.sujet };
+        const factures = res.filter(x => x.r.cat === FACTURE);
+
+        if (/^\[SIMULATION\] Tri mail|^Tri mail – résumé/.test(dernier.inf.sujet) && proteges.contient(dernier.inf.adresse)) {
+          if (!sim) fil.addLabel(libTraite);
+        } else if (factures.length) {
+          const fichiers = [].concat(...factures.map(x => enregistrerFactures(x.inf, x.r.pdfs)));
+          if (!sim) { fil.addLabel(libFactures); fil.addLabel(libTraite); fil.moveToArchive(); }
+          compter('facture'); journal('facture', Object.assign({ detail: { fichiers } }, commun));
+        } else if (res.some(x => x.r.cat === PORTAIL)) {
+          if (!sim) { fil.addLabel(libPortail); fil.addLabel(libTraite); }
+          compter('facture_portail'); journal('facture_portail', commun);
+        } else if (res.every(x => x.r.cat === PUB)) {
+          if (!sim) fil.moveToTrash();
+          const nouveau = !purge.contient(dernier.inf.adresse);
+          if (nouveau && oui('AJOUT_AUTO_PURGE')) { purge.ajouter(dernier.inf.adresse, dernier.inf.nom); journal('ajout_purge', commun); }
+          if (purge.statut(dernier.inf.adresse) === 'à désinscrire') aDesinscrire[dernier.inf.adresse] = dernier.inf.msg;
+          compter('pub'); journal('pub', Object.assign({ detail: { score: dernier.r.score, raisons: dernier.r.raisons } }, commun));
+        } else {
+          const lib = oui('CLASSER_PAR_LIBELLE') ? regle(dernier.inf.adresse) : null;
+          if (!sim) {
+            if (lib) { fil.addLabel(libelle(lib, true)); if (oui('ARCHIVER_APRES_CLASSEMENT')) fil.moveToArchive(); }
+            fil.addLabel(libTraite);
+          }
+          compter('autre'); journal('autre', Object.assign({ detail: { libelle: lib || '' } }, commun));
+        }
+        if (vusSim) vusSim.add(fil.getId());
+      } catch (e) {
+        compter('erreur'); journal('erreur', { fil: fil.getId(), detail: String(e) });
+      }
+    }
+    if (vusSim) P().setProperty('SIM_VUS', JSON.stringify([...vusSim].slice(-2500)));
+
+    // ---------- 3. Désinscriptions ----------
+    if (oui('DESINSCRIPTION_AUTO') && !sim) {
+      Object.keys(aDesinscrire).slice(0, Number(reglage('MAX_DESINSCRIPTIONS'))).forEach(a => {
+        const [ok, detail] = desinscrire(aDesinscrire[a]);
+        purge.changerStatut(a, ok ? 'désinscrit' : detail);
+        compter(ok ? 'desinscription_ok' : 'desinscription_echec');
+        journal('desinscription', { expediteur: a, detail: { reussite: ok, detail } });
+      });
+    }
+
+    // ---------- 4. Archivage des fils traités anciens ----------
+    const limite = Date.now() - Number(reglage('JOURS_ARCHIVAGE')) * 86400000;
+    const vieux = GmailApp.search('in:inbox older_than:' + reglage('JOURS_ARCHIVAGE') + 'd', 0, 100).filter(t => {
+      const noms = t.getLabels().map(l => l.getName());
+      return noms.includes(LIB.traite) && !noms.includes(LIB.portail) && !t.hasStarredMessages() && !t.isUnread()
+        && t.getLastMessageDate().getTime() < limite;
+    });
+    if (vieux.length) { if (!sim) GmailApp.moveThreadsToArchive(vieux); compter('archive', vieux.length); journal('archivage', { detail: { nombre: vieux.length } }); }
+
+    if (!sim) purge.enregistrer();
+    journal('passage', { detail: stats });
+  } catch (e) {
+    journal('erreur', { detail: 'passage : ' + e });
+    throw e;
+  } finally {
+    viderJournal();
+    verrou.releaseLock();
+  }
+  return stats;
+}
+
+// ======================= RÉSUMÉS =====================================
+const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+function dateFr(d) { return JOURS[d.getDay()] + ' ' + d.getDate() + ' ' + MOIS[d.getMonth()]; }
+function echapper(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function agenda(jour) {
+  const evts = [];
+  CalendarApp.getAllOwnedCalendars().forEach(c => c.getEventsForDay(jour).forEach(e => evts.push(e)));
+  evts.sort((a, b) => a.getStartTime() - b.getStartTime());
+  return evts.map(e => (e.isAllDayEvent() ? 'Journée' : Utilities.formatDate(e.getStartTime(), FUSEAU, 'HH:mm')) + ' – ' + e.getTitle());
+}
+
+function construireResume(moment) {
+  const depuis = P().getProperty('DERNIER_RESUME') ||
+    Utilities.formatDate(new Date(Date.now() - 86400000), FUSEAU, "yyyy-MM-dd'T'HH:mm:ss");
+  const evts = dedoublonner(lireJournal(depuis));
+  const par = a => evts.filter(e => e.action === a);
+  const pubs = par('pub'), purges = par('purge').reduce((t, e) => t + ((e.detail || {}).nombre || 0), 0);
+  const sections = [];
+  const jour = new Date(); if (moment === 'soir') jour.setDate(jour.getDate() + 1);
+  try { const ag = agenda(jour); sections.push([(moment === 'matin' ? "Agenda d'aujourd'hui" : 'Agenda de demain') + ' (' + dateFr(jour) + ')', ag.length ? ag : ['Rien de prévu.']]); }
+  catch (e) { sections.push(['Agenda', ['(indisponible)']]); }
+  const attente = GmailApp.search('in:inbox is:unread', 0, 30).map(t => { const m = t.getMessages().pop(); return infos(m); });
+  const humains = attente.filter(estHumain).map(i => (i.nom || i.adresse) + ' — ' + (i.sujet || '(sans objet)'));
+  const autres = attente.filter(i => !estHumain(i)).map(i => (i.nom || i.adresse) + ' — ' + (i.sujet || '(sans objet)'));
+  sections.push(['Mails non lus à regarder', humains.length ? humains : ['Aucun mail personnel non lu.']]);
+  if (autres.length) sections.push(['Autres non lus (notifications)', autres]);
+  const fac = [].concat(...par('facture').map(e => (e.detail || {}).fichiers || []));
+  if (fac.length) sections.push(['Factures enregistrées dans Drive', fac]);
+  if (par('facture_portail').length) sections.push(["Factures à télécharger sur l'espace client", par('facture_portail').map(e => (e.nom || e.expediteur) + ' — ' + e.sujet)]);
+  const top = {}; pubs.forEach(e => top[e.nom || e.expediteur] = (top[e.nom || e.expediteur] || 0) + 1);
+  sections.push(['Publicités', [pubs.length + " publicités supprimées à l'arrivée, " + purges + ' purgées (spam, libellé pub, liste).']
+    .concat(Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([n, c]) => c + ' × ' + n))]);
+  if (par('ajout_purge').length) sections.push(['Nouveaux expéditeurs ajoutés à la liste de purge', par('ajout_purge').map(e => (e.nom ? e.nom + ' ' : '') + '<' + e.expediteur + '>')]);
+  if (par('desinscription').length) sections.push(['Désinscriptions', par('desinscription').map(e => e.expediteur + ' : ' + ((e.detail || {}).detail || ''))]);
+  if (par('erreur').length) sections.push(['Erreurs', par('erreur').slice(0, 10).map(e => typeof e.detail === 'string' ? e.detail : JSON.stringify(e.detail))]);
+
+  const sim = simulation();
+  const sujet = (sim ? '[SIMULATION] ' : '') + 'Tri mail – résumé du ' + moment + ' (' + dateFr(new Date()) + ')';
+  const texte = sections.map(([t, l]) => t + '\n' + l.map(x => '  - ' + x).join('\n')).join('\n\n');
+  let html = sections.map(([t, l]) => "<h3 style='margin:16px 0 4px;color:#1a4d8f'>" + echapper(t) + "</h3><ul style='margin:0'>" +
+    l.map(x => '<li>' + echapper(x) + '</li>').join('') + '</ul>').join('');
+  if (sim) html = "<p style='background:#fff3cd;padding:8px'><b>Mode simulation</b> : rien n'a été modifié dans Gmail.</p>" + html;
+  return { sujet, texte, html: "<div style='font-family:Segoe UI,Arial,sans-serif;font-size:14px'>" + html + '</div>' };
+}
+
+function envoyerResume(moment) {
+  const r = construireResume(moment);
+  MailApp.sendEmail({ to: Session.getEffectiveUser().getEmail(), subject: r.sujet, body: r.texte, htmlBody: r.html, name: 'TriMail' });
+  const canal = reglage('NTFY_CANAL');
+  if (canal) {
+    try { UrlFetchApp.fetch('https://ntfy.sh/' + canal, { method: 'post', payload: r.texte.slice(0, 3500),
+      headers: { Title: r.sujet.normalize('NFD').replace(/[^\x20-\x7e]/g, ''), Tags: 'email' }, muteHttpExceptions: true }); } catch (e) { /* facultatif */ }
+  }
+  P().setProperty('DERNIER_RESUME', maintenant());
+  return r.sujet;
+}
+function resumeMatin() { nettoyerJournal(); return envoyerResume('matin'); }
+function resumeSoir() { return envoyerResume('soir'); }
+
+function nettoyerJournal() {   // garde 60 jours
+  const f = feuilleJournal(), n = f.getLastRow();
+  if (n < 2) return;
+  const limite = Utilities.formatDate(new Date(Date.now() - 60 * 86400000), FUSEAU, "yyyy-MM-dd'T'HH:mm:ss");
+  const dates = f.getRange(2, 1, n - 1, 1).getDisplayValues();
+  let k = 0; while (k < dates.length && dates[k][0] < limite) k++;
+  if (k > 0) f.deleteRows(2, k);
+}
+
+function dedoublonner(evts) {   // en simulation un même fil n'apparaît qu'une fois
+  const vus = new Set();
+  return evts.filter(e => { if (!e.fil) return true; const k = e.action + e.fil; if (vus.has(k)) return false; vus.add(k); return true; });
+}
+
+// ======================= APPRENTISSAGE ===============================
+function apprendre() {
+  const exclus = new Set(Object.values(LIB).concat(['Mail/Brouillon prêt', 'Mail/No-IP traité', 'Mail']));
+  const moi = Session.getEffectiveUser().getEmail().toLowerCase();
+  const compte = {};
+  GmailApp.getUserLabels().filter(l => l.getName().startsWith('Mail/') && !exclus.has(l.getName())).forEach(l => {
+    l.getThreads(0, 300).forEach(t => t.getMessages().forEach(m => {
+      const a = infos(m).adresse; if (!a || a === moi) return;
+      compte[a] = compte[a] || {}; compte[a][l.getName()] = (compte[a][l.getName()] || 0) + 1;
+    }));
+  });
+  const lignes = [];
+  Object.keys(compte).sort().forEach(a => {
+    const e = Object.entries(compte[a]).sort((x, y) => y[1] - x[1]), total = e.reduce((t, x) => t + x[1], 0);
+    if (e[0][1] >= 2 && e[0][1] / total >= 0.8) lignes.push(a + ' | ' + e[0][0]);
+  });
+  ecrireListe('apprises', LISTES.apprises.defaut + lignes.join('\n') + '\n');
+  return lignes.length;
+}
+
+// ======================= INSTALLATION ================================
+function installer() {
+  desinstaller();
+  ScriptApp.newTrigger('trier').timeBased().everyMinutes(5).create();
+  ScriptApp.newTrigger('resumeMatin').timeBased().atHour(7).nearMinute(30).everyDays(1).inTimezone(FUSEAU).create();
+  ScriptApp.newTrigger('resumeSoir').timeBased().atHour(19).nearMinute(0).everyDays(1).inTimezone(FUSEAU).create();
+  cleApi();
+  fichierListe('proteges'); fichierListe('regles'); fichierListe('apprises'); fichierListe('purge'); feuilleJournal();
+  const n = apprendre();
+  trier();
+  Logger.log('Installation terminée : tri toutes les 5 minutes, résumés vers 7h30 et 19h. ' + n + ' règles de rangement apprises.');
+  Logger.log('Mode : ' + (simulation() ? 'SIMULATION (rien n’est modifié)' : 'RÉEL'));
+}
+function desinstaller() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+}
+
+// ======================= API POUR L'APPLI IPHONE ======================
+// L'appli iPhone (hébergée sur GitHub Pages) appelle ce script.
+// Le script est publié en « Application Web » accessible à « Tout le monde »,
+// mais chaque appel doit fournir la clé secrète générée à l'installation :
+// sans elle, rien n'est lu ni modifié.
+const ADRESSE_APPLI = 'https://schanoinat.github.io/trimail/';
+
+function cleApi() {
+  let c = P().getProperty('CLE_API');
+  if (!c) { c = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''); P().setProperty('CLE_API', c); }
+  return c;
+}
+
+const ACTIONS = {
+  tableau: () => apiTableau(),
+  activite: () => apiActivite(),
+  factures: () => apiFactures(),
+  reglages: () => apiReglages(),
+  liste: d => apiListe(d.nom),
+  lancer: d => apiLancer(d.commande),
+  simulation: d => apiSimulation(!!d.actif),
+  automatique: d => apiAutomatique(!!d.actif),
+  proteger: d => apiProteger(d.adresse),
+  restaurer: d => apiRestaurer(d.fil, d.adresse),
+  enregistrerListe: d => apiEnregistrerListe(d.nom, d.texte),
+  enregistrerReglages: d => apiEnregistrerReglages(d.valeurs || {}),
+};
+
+function repondre(objet) {
+  return ContentService.createTextOutput(JSON.stringify(objet)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function traiterAppel(d) {
+  if (!d || !d.cle || d.cle !== P().getProperty('CLE_API')) {
+    Utilities.sleep(1500);   // ralentit les essais au hasard
+    return repondre({ ok: false, erreur: 'Clé invalide' });
+  }
+  const f = ACTIONS[d.action];
+  if (!f) return repondre({ ok: false, erreur: 'Action inconnue' });
+  try { return repondre({ ok: true, resultat: f(d) }); }
+  catch (e) { return repondre({ ok: false, erreur: String(e && e.message || e) }); }
+}
+
+/** Lecture : ?action=tableau&cle=… */
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (!p.action) return HtmlService.createHtmlOutput(
+    '<p style="font-family:sans-serif">TriMail : ce lien sert uniquement à l\'appli iPhone.</p>');
+  return traiterAppel(p);
+}
+
+/** Modification : corps JSON { action, cle, ... } envoyé en text/plain (pas de pré-vérification CORS). */
+function doPost(e) {
+  let d = {};
+  try { d = JSON.parse(e.postData.contents || '{}'); } catch (x) { d = {}; }
+  return traiterAppel(d);
+}
+
+/**
+ * À lancer une fois après « Déployer » : t'envoie par mail le lien qui configure l'appli iPhone.
+ */
+function envoyerLienIphone() {
+  const urlScript = ScriptApp.getService().getUrl();
+  if (!urlScript) throw new Error('Publie d\'abord le script : Déployer › Nouveau déploiement › Application Web.');
+  const config = Utilities.base64EncodeWebSafe(JSON.stringify({ url: urlScript, cle: cleApi() }));
+  const lien = ADRESSE_APPLI + '#config=' + config;
+  MailApp.sendEmail({
+    to: Session.getEffectiveUser().getEmail(), name: 'TriMail',
+    subject: 'TriMail – installer l’appli sur l’iPhone',
+    htmlBody: "<div style='font-family:Arial,sans-serif;font-size:15px'>" +
+      '<p>Sur ton <b>iPhone</b>, appuie longuement sur le bouton ci-dessous puis choisis <b>Ouvrir dans Safari</b> :</p>' +
+      "<p><a href='" + lien + "' style='background:#2563eb;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold'>Configurer TriMail</a></p>" +
+      '<p>Dans Safari : bouton <b>Partager</b> › <b>Sur l’écran d’accueil</b> › Ajouter.</p>' +
+      "<p style='color:#777;font-size:12px'>Ce lien contient ta clé personnelle : ne le transfère à personne. " +
+      'Pour la changer, lance la fonction nouvelleCle puis à nouveau envoyerLienIphone.</p></div>',
+    body: 'Ouvre ce lien dans Safari sur ton iPhone : ' + lien,
+  });
+  Logger.log('Mail envoyé. Lien : ' + lien);
+}
+
+/** Remplace la clé (l'ancien lien ne fonctionne plus). */
+function nouvelleCle() { P().deleteProperty('CLE_API'); cleApi(); Logger.log('Nouvelle clé créée : lance envoyerLienIphone.'); }
+
+function apiTableau() {
+  const depuis = Utilities.formatDate(new Date(Date.now() - 6 * 86400000), FUSEAU, "yyyy-MM-dd'T'00:00:00");
+  const evts = dedoublonner(lireJournal(depuis));
+  const jours = []; for (let i = 6; i >= 0; i--) jours.push(Utilities.formatDate(new Date(Date.now() - i * 86400000), FUSEAU, 'yyyy-MM-dd'));
+  const par = {}; jours.forEach(j => par[j] = { jour: j });
+  evts.forEach(e => { const j = par[e.horodatage.slice(0, 10)]; if (!j) return;
+    if (e.action === 'purge') j.purge = (j.purge || 0) + ((e.detail || {}).nombre || 0); else j[e.action] = (j[e.action] || 0) + 1; });
+  const semaine = {}; Object.values(par).forEach(j => Object.keys(j).forEach(k => { if (k !== 'jour') semaine[k] = (semaine[k] || 0) + j[k]; }));
+  const passages = evts.filter(e => e.action === 'passage');
+  const declencheurs = ScriptApp.getProjectTriggers().map(t => t.getHandlerFunction());
+  return { simulation: simulation(), adresse: Session.getEffectiveUser().getEmail(),
+    dernier_passage: passages.length ? passages[passages.length - 1].horodatage : null,
+    jours: jours.map(j => par[j]), aujourdhui: par[jours[6]], semaine,
+    automatique: declencheurs.includes('trier'), resumes: declencheurs.includes('resumeMatin') };
+}
+function apiActivite() {
+  const depuis = Utilities.formatDate(new Date(Date.now() - 30 * 86400000), FUSEAU, "yyyy-MM-dd'T'00:00:00");
+  const garder = ['pub', 'facture', 'facture_portail', 'autre', 'desinscription', 'erreur', 'ajout_purge', 'restauration'];
+  return dedoublonner(lireJournal(depuis)).filter(e => garder.includes(e.action)).reverse().slice(0, 300);
+}
+function apiLancer(cmd) {
+  if (cmd === 'tri') return JSON.stringify(trier() || {});
+  if (cmd === 'resume') return envoyerResume(new Date().getHours() < 13 ? 'matin' : 'soir');
+  if (cmd === 'apprendre') return apprendre() + ' règles apprises';
+  throw new Error('commande inconnue');
+}
+function apiSimulation(actif) { P().setProperty('SIMULATION', actif ? 'oui' : 'non'); if (!actif) P().deleteProperty('SIM_VUS'); return simulation(); }
+function apiAutomatique(actif) {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'trier').forEach(t => ScriptApp.deleteTrigger(t));
+  if (actif) ScriptApp.newTrigger('trier').timeBased().everyMinutes(5).create();
+  return actif;
+}
+function apiProteger(adresse) {
+  adresse = String(adresse).trim().toLowerCase();
+  const txt = lireListe('proteges');
+  if (!lignesUtiles(txt).map(x => x.toLowerCase()).includes(adresse)) ecrireListe('proteges', txt.replace(/\n*$/, '\n') + adresse + '\n');
+  const p = new ListePurge(); p.retirer(adresse); p.enregistrer();
+  return true;
+}
+function apiRestaurer(filId, adresse) {
+  const t = GmailApp.getThreadById(filId);
+  if (!t) return false;
+  t.moveToInbox();
+  const l = GmailApp.getUserLabelByName(LIB.traite); if (l) t.removeLabel(l);
+  if (adresse) apiProteger(adresse);
+  journal('restauration', { fil: filId, expediteur: adresse || '' }); viderJournal();
+  return true;
+}
+function apiFactures() {
+  const d = DriveApp.getFolderById(reglage('ID_DOSSIER_FACTURES')), it = d.getFiles(), r = [];
+  while (it.hasNext() && r.length < 1000) { const f = it.next(); r.push({ nom: f.getName(), url: f.getUrl(), taille: f.getSize() }); }
+  r.sort((a, b) => a.nom < b.nom ? 1 : -1);
+  return { dossier: d.getName(), url: d.getUrl(), fichiers: r.slice(0, 400) };
+}
+function apiListe(nom) { return lireListe(nom); }
+function apiEnregistrerListe(nom, texte) { if (nom === 'apprises') throw new Error('liste générée automatiquement'); ecrireListe(nom, texte); return true; }
+const REGLAGES_MODIFIABLES = ['SEUIL_PUB', 'JOURS_ARCHIVAGE', 'MAX_FILS', 'AJOUT_AUTO_PURGE', 'DESINSCRIPTION_AUTO',
+  'DESINSCRIPTION_MAIL', 'MAX_DESINSCRIPTIONS', 'VIDER_SPAM', 'CLASSER_PAR_LIBELLE', 'ARCHIVER_APRES_CLASSEMENT', 'NTFY_CANAL'];
+function apiReglages() { const r = {}; REGLAGES_MODIFIABLES.forEach(k => r[k] = reglage(k)); return r; }
+function apiEnregistrerReglages(v) { REGLAGES_MODIFIABLES.forEach(k => { if (k in v) P().setProperty(k, String(v[k])); }); return apiReglages(); }
