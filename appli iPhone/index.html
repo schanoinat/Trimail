@@ -53,12 +53,12 @@ h1{font-size:22px;margin:0 0 4px}.sous{color:var(--doux);margin:0 0 18px;font-si
 .filtres{display:flex;gap:8px;margin-bottom:12px;overflow-x:auto;padding-bottom:4px}
 .filtres button{all:unset;cursor:pointer;padding:7px 12px;border-radius:20px;border:1px solid var(--bord);background:#fff;font-size:13px;white-space:nowrap}
 .filtres button.actif{background:var(--bleu);color:#fff;border-color:var(--bleu)}
-input[type=search],input[type=text],input[type=number],textarea{font:inherit;font-size:16px;padding:9px 11px;border:1px solid var(--bord);border-radius:9px;background:#fff;width:100%}
+select,input[type=search],input[type=text],input[type=number],textarea{font:inherit;font-size:16px;padding:9px 11px;border:1px solid var(--bord);border-radius:9px;background:#fff;width:100%}
 .elem{background:#fff;border:1px solid var(--bord);border-radius:12px;padding:12px 14px;margin-bottom:8px}
 .elem .haut{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
 .etiq{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:600;color:#fff;white-space:nowrap}
 .e-pub{background:var(--rouge)}.e-facture{background:var(--vert)}.e-facture_portail{background:var(--orange)}.e-autre{background:var(--gris)}
-.e-desinscription{background:var(--violet)}.e-erreur{background:#222}.e-ajout_purge{background:#b0475f}.e-restauration{background:var(--bleu2)}
+.e-desinscription{background:var(--violet)}.e-erreur{background:#222}.e-ajout_purge{background:#b0475f}.e-restauration{background:var(--bleu2)}.e-consigne{background:#0e7490}
 .doux{color:var(--doux);font-size:13px}
 .sujet{margin:2px 0;word-break:break-word}
 textarea{min-height:380px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5}
@@ -79,6 +79,7 @@ a{color:var(--bleu2)}
   .g4{grid-template-columns:1fr 1fr}.g2{grid-template-columns:1fr}
   h1{font-size:21px}.chiffre{font-size:26px}
   .btn{flex:1 1 45%;justify-content:center}
+  .btn.petit{flex:0 0 auto}
 }
 </style>
 </head>
@@ -97,6 +98,7 @@ a{color:var(--bleu2)}
   <button data-vue="activite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>Activité</button>
   <button data-vue="factures"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h7M9 17h7"/></svg>Factures</button>
   <button data-vue="listes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Listes</button>
+  <button data-vue="consignes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Consignes</button>
   <button data-vue="reglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>Réglages</button>
   <div class="pied" id="pied">—</div>
 </nav>
@@ -149,6 +151,29 @@ a{color:var(--bleu2)}
     <div style="margin-top:12px"><button class="btn" id="b-liste">Enregistrer</button></div></div>
 </section>
 
+<section id="v-consignes" class="cache">
+  <h1>Mes consignes</h1><p class="sous">Tes règles personnelles, appliquées avant toutes les autres à chaque nouveau mail.</p>
+  <div class="carte" style="margin-bottom:14px">
+    <h3>Ajouter une consigne</h3>
+    <div class="champ"><label>Si</label>
+      <select id="c-champ"><option value="expediteur">l'expéditeur (nom ou adresse)</option><option value="objet">l'objet du mail</option></select></div>
+    <div class="champ"><label>contient</label><input type="text" id="c-texte" placeholder="ex. linkedin, @qualiconsult.fr, Réunion chantier…"></div>
+    <div class="champ"><label>alors</label>
+      <select id="c-action">
+        <option value="garder">le garder (jamais traité comme pub)</option>
+        <option value="corbeille">le mettre à la corbeille</option>
+        <option value="ranger">le ranger dans un libellé</option>
+        <option value="ranger_archiver">le ranger dans un libellé et le retirer de la boîte</option>
+        <option value="etoile">lui mettre une étoile (important)</option>
+      </select></div>
+    <div class="champ cache" id="c-bloc-lib"><label>Libellé</label><input type="text" id="c-libelle" list="c-libelles" placeholder="ex. Mail/Famille"><datalist id="c-libelles"></datalist>
+      <div class="doux">Choisis un libellé existant ou tape un nouveau nom : il sera créé.</div></div>
+    <button class="btn" id="b-consigne">Ajouter</button>
+    <p class="doux" id="e-consigne" style="margin:8px 0 0"></p>
+  </div>
+  <div id="l-consignes"><div class="chargement"><span class="spin"></span></div></div>
+</section>
+
 <section id="v-reglages" class="cache">
   <h1>Réglages</h1><p class="sous">Pris en compte au prochain passage (toutes les 5 minutes).</p>
   <div class="carte" id="form-reglages"><div class="chargement"><span class="spin"></span></div></div>
@@ -161,11 +186,11 @@ a{color:var(--bleu2)}
 <div class="toast" id="toast"></div>
 
 <script>
-const NOMS={pub:"Publicité",facture:"Facture",facture_portail:"Facture portail",autre:"Rangé",desinscription:"Désinscription",erreur:"Erreur",ajout_purge:"Ajout purge",restauration:"Restauré"};
+const NOMS={pub:"Publicité",facture:"Facture",facture_portail:"Facture portail",autre:"Rangé",desinscription:"Désinscription",erreur:"Erreur",ajout_purge:"Ajout purge",restauration:"Restauré",consigne:"Consigne"};
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // ---------- liaison avec le script Google ----------
-const LECTURES=["tableau","activite","factures","reglages","liste"];
+const LECTURES=["tableau","activite","factures","reglages","liste","consignes"];
 function lireConfig(){try{return JSON.parse(localStorage.getItem("trimail")||"null");}catch(e){return null;}}
 function decoderConfig(texte){const m=String(texte).match(/config=([A-Za-z0-9_\-=]+)/);const b=(m?m[1]:String(texte).trim()).replace(/-/g,"+").replace(/_/g,"/");
   const c=JSON.parse(decodeURIComponent(escape(atob(b))));if(!c.url||!c.cle)throw new Error("lien incomplet");return c;}
@@ -181,7 +206,7 @@ let D={},filtre="tout",listeCourante="purge";
 
 $$("nav button").forEach(b=>b.onclick=()=>{$$("nav button").forEach(x=>x.classList.remove("actif"));b.classList.add("actif");
   $$("main section").forEach(s=>s.classList.add("cache"));$("#v-"+b.dataset.vue).classList.remove("cache");window.scrollTo(0,0);
-  ({tableau:chargerTableau,activite:chargerActivite,factures:chargerFactures,listes:chargerListe,reglages:chargerReglages})[b.dataset.vue]();});
+  ({tableau:chargerTableau,activite:chargerActivite,factures:chargerFactures,listes:chargerListe,reglages:chargerReglages,consignes:chargerConsignes})[b.dataset.vue]();});
 
 async function chargerTableau(){
   let d; try{d=await api("tableau");}catch(e){$("#sous-tableau").textContent="Erreur : "+e.message;return;}
@@ -209,7 +234,7 @@ $$("[data-cmd]").forEach(b=>b.onclick=async()=>{const c=b.dataset.cmd;$$("[data-
   $$("[data-cmd]").forEach(x=>x.classList.remove("off"));chargerTableau();});
 
 async function chargerActivite(){D.activite=await api("activite");const n={tout:D.activite.length};D.activite.forEach(e=>n[e.action]=(n[e.action]||0)+1);
-  $("#filtres").innerHTML=["tout","pub","facture","facture_portail","autre","desinscription","erreur"].map(k=>`<button data-f="${k}" class="${k===filtre?"actif":""}">${k==="tout"?"Tout":NOMS[k]} (${n[k]||0})</button>`).join("");
+  $("#filtres").innerHTML=["tout","pub","facture","facture_portail","autre","consigne","desinscription","erreur"].map(k=>`<button data-f="${k}" class="${k===filtre?"actif":""}">${k==="tout"?"Tout":NOMS[k]} (${n[k]||0})</button>`).join("");
   $$("[data-f]").forEach(b=>b.onclick=()=>{filtre=b.dataset.f;chargerActivite();});afficherActivite();}
 function afficherActivite(){const q=$("#recherche").value.toLowerCase();
   const l=D.activite.filter(e=>(filtre==="tout"||e.action===filtre)&&(!q||((e.nom||"")+(e.expediteur||"")+(e.sujet||"")).toLowerCase().includes(q)));
@@ -218,6 +243,7 @@ function afficherActivite(){const q=$("#recherche").value.toLowerCase();
     else if(e.action==="desinscription")det=`<div class="doux">${esc(d.detail||"")}</div>`;
     else if(e.action==="erreur")det=`<div class="doux">${esc(typeof d==="string"?d:JSON.stringify(d))}</div>`;
     else if(e.action==="autre"&&d.libelle)det=`<div class="doux">→ ${esc(d.libelle)}</div>`;
+    else if(e.action==="consigne")det=`<div class="doux">${esc(d.consigne||"")}</div>`;
     else if(e.action==="pub")det=`<div class="doux">${esc((d.raisons||[]).join(", "))}</div>`;
     let btn="";if(e.action==="pub"||e.action==="ajout_purge"){btn=`<button class="btn second petit" data-proteger="${esc(e.expediteur)}">Pas une pub</button>`;
       if(e.action==="pub"&&e.simulation==="non"&&e.fil)btn+=` <button class="btn second petit" data-restaurer="${esc(e.fil)}" data-exp="${esc(e.expediteur)}">Restaurer</button>`;}
@@ -251,6 +277,31 @@ async function chargerReglages(){const r=await api("reglages");
   $("#form-reglages").innerHTML=CHAMPS.map(([k,l,a,t])=>t==="bool"?`<div class="ligne"><b>${l}</b><label class="inter"><input type="checkbox" data-r="${k}" ${/^(oui|yes|1|vrai|true)$/i.test(r[k])?"checked":""}><span></span></label></div>`
    :`<div class="champ"><label>${l}</label><input type="${t}" data-r="${k}" value="${esc(r[k])}">${a?`<div class="doux">${a}</div>`:""}</div>`).join("");}
 $("#b-reglages").onclick=async()=>{const v={};$$("[data-r]").forEach(i=>v[i.dataset.r]=i.type==="checkbox"?(i.checked?"oui":"non"):i.value);await api("enregistrerReglages",{valeurs:v});toast("Réglages enregistrés");};
+
+// ---------- consignes ----------
+let CONSIGNES=[];
+const TXT_ACTION={garder:"le garder",corbeille:"le mettre à la corbeille",ranger:"le ranger dans",ranger_archiver:"le ranger (et le retirer de la boîte) dans",etoile:"lui mettre une étoile"};
+function phrase(c){return `Si ${c.champ==="objet"?"l'objet":"l'expéditeur"} contient « <b>${esc(c.contient)}</b> » → ${TXT_ACTION[c.action]||c.action}${c.libelle&&c.action.startsWith("ranger")?" <b>"+esc(c.libelle)+"</b>":""}`;}
+async function chargerConsignes(){
+  try{const r=await api("consignes");CONSIGNES=r.consignes||[];
+    $("#c-libelles").innerHTML=(r.libelles||[]).map(l=>`<option value="${esc(l)}">`).join("");afficherConsignes();}
+  catch(e){$("#l-consignes").innerHTML=`<div class="chargement">Erreur : ${esc(e.message)}</div>`;}}
+function afficherConsignes(){
+  $("#l-consignes").innerHTML=CONSIGNES.length?CONSIGNES.map((c,i)=>`<div class="elem"><div class="haut"><div>${phrase(c)}</div><button class="btn second petit" data-suppr="${i}" title="Supprimer">✕</button></div></div>`).join("")
+    :`<div class="chargement">Aucune consigne pour l'instant.</div>`;
+  $$("[data-suppr]").forEach(b=>b.onclick=async()=>{const c=CONSIGNES[+b.dataset.suppr];if(!confirm("Supprimer cette consigne ?"))return;
+    const avant=CONSIGNES;CONSIGNES=CONSIGNES.filter((_,j)=>j!==+b.dataset.suppr);afficherConsignes();
+    try{CONSIGNES=await api("enregistrerConsignes",{consignes:CONSIGNES});afficherConsignes();toast("Consigne supprimée");}catch(e){CONSIGNES=avant;afficherConsignes();toast("Erreur : "+e.message);}});}
+$("#c-action").onchange=()=>$("#c-bloc-lib").classList.toggle("cache",!$("#c-action").value.startsWith("ranger"));
+$("#b-consigne").onclick=async()=>{
+  const c={champ:$("#c-champ").value,contient:$("#c-texte").value.trim(),action:$("#c-action").value,libelle:$("#c-libelle").value.trim()};
+  if(!c.contient){$("#e-consigne").textContent="Indique le texte à rechercher.";return;}
+  if(c.action.startsWith("ranger")&&!c.libelle){$("#e-consigne").textContent="Indique le libellé.";return;}
+  if(c.action.startsWith("ranger")&&!c.libelle.startsWith("Mail/"))c.libelle="Mail/"+c.libelle;
+  $("#e-consigne").innerHTML=`<span class="spin"></span> Enregistrement…`;
+  try{CONSIGNES=await api("enregistrerConsignes",{consignes:[...CONSIGNES,c]});afficherConsignes();
+    $("#c-texte").value="";$("#c-libelle").value="";$("#e-consigne").textContent="";toast("Consigne ajoutée : appliquée aux prochains mails");}
+  catch(e){$("#e-consigne").textContent="Erreur : "+e.message;}};
 
 function demarrer(){
   // lien du mail : utilisé seulement si l'appli n'est pas encore configurée (et pas après « Déconnecter »)
