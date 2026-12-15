@@ -67,6 +67,9 @@ textarea{min-height:380px;font-family:ui-monospace,Menlo,Consolas,monospace;font
 .toast.vu{opacity:1}
 .spin{width:14px;height:14px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:t 1s linear infinite;display:inline-block}
 @keyframes t{to{transform:rotate(360deg)}}
+.comptes{display:inline-flex;background:#e6eaf2;border-radius:11px;padding:3px;margin-bottom:16px;gap:2px}
+.comptes button{all:unset;cursor:pointer;padding:7px 16px;border-radius:9px;font-weight:600;font-size:14px;color:var(--doux)}
+.comptes button.actif{background:#fff;color:var(--texte);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .cache{display:none!important}
 .chargement{padding:30px;text-align:center;color:var(--doux)}
 a{color:var(--bleu2)}
@@ -103,6 +106,7 @@ a{color:var(--bleu2)}
   <div class="pied" id="pied">—</div>
 </nav>
 <main>
+<div class="comptes" id="comptes"><button data-compte="gmail">Gmail</button><button data-compte="yahoo">Yahoo</button></div>
 <section id="v-tableau">
   <h1>TriMail</h1><p class="sous" id="sous-tableau">Chargement…</p>
   <div id="bandeau" class="bandeau sim"></div>
@@ -120,7 +124,8 @@ a{color:var(--bleu2)}
         <button class="btn" data-cmd="tri">▶ Trier maintenant</button>
         <button class="btn second" data-cmd="resume">Envoyer un résumé</button>
         <button class="btn second" data-cmd="apprendre">Apprendre mes libellés</button>
-        <a class="btn second" href="googlegmail://" onclick="setTimeout(()=>location.href='https://mail.google.com/',600)" style="text-decoration:none">Ouvrir Gmail</a>
+        <a class="btn second" id="b-ouvrir" href="googlegmail://" onclick="setTimeout(()=>location.href='https://mail.google.com/',600)" style="text-decoration:none">Ouvrir Gmail</a>
+        <a class="btn second cache" id="b-ouvrir-y" href="https://mail.yahoo.com/" style="text-decoration:none">Ouvrir Yahoo Mail</a>
       </div>
       <p class="doux" id="etat-action" style="margin:12px 0 0"></p>
       <h3 style="margin-top:18px">Automatisme</h3><div id="auto"></div>
@@ -152,7 +157,7 @@ a{color:var(--bleu2)}
 </section>
 
 <section id="v-consignes" class="cache">
-  <h1>Mes consignes</h1><p class="sous">Tes règles personnelles, appliquées avant toutes les autres à chaque nouveau mail.</p>
+  <h1>Mes consignes</h1><p class="sous" id="sous-consignes">Tes règles personnelles, appliquées avant toutes les autres à chaque nouveau mail.</p>
   <div class="carte" style="margin-bottom:14px">
     <h3>Ajouter une consigne</h3>
     <div class="champ"><label>Si</label>
@@ -166,8 +171,8 @@ a{color:var(--bleu2)}
         <option value="ranger_archiver">le ranger dans un libellé et le retirer de la boîte</option>
         <option value="etoile">lui mettre une étoile (important)</option>
       </select></div>
-    <div class="champ cache" id="c-bloc-lib"><label>Libellé</label><input type="text" id="c-libelle" list="c-libelles" placeholder="ex. Mail/Famille"><datalist id="c-libelles"></datalist>
-      <div class="doux">Choisis un libellé existant ou tape un nouveau nom : il sera créé.</div></div>
+    <div class="champ cache" id="c-bloc-lib"><label id="c-lib-titre">Libellé</label><input type="text" id="c-libelle" list="c-libelles" placeholder="ex. Mail/Famille"><datalist id="c-libelles"></datalist>
+      <div class="doux" id="c-lib-aide">Choisis un libellé existant ou tape un nouveau nom : il sera créé.</div></div>
     <button class="btn" id="b-consigne">Ajouter</button>
     <p class="doux" id="e-consigne" style="margin:8px 0 0"></p>
   </div>
@@ -180,6 +185,10 @@ a{color:var(--bleu2)}
   <div style="margin-top:14px"><button class="btn" id="b-reglages">Enregistrer les réglages</button></div>
   <div class="carte" style="margin-top:18px"><h3>Cet iPhone</h3><p class="doux" style="margin-top:0">L'appli est reliée à ton script Google par une clé secrète enregistrée sur ce téléphone.</p>
     <button class="btn second" id="b-oublier">Déconnecter cet iPhone</button></div>
+  <div class="carte" style="margin-top:18px"><h3>Boîte Yahoo</h3><p class="doux" style="margin-top:0">Triée toutes les 10 minutes par le moteur Yahoo (GitHub), avec les mêmes réglages et listes que Gmail. Clé à recopier dans le secret GitHub <b>TRIMAIL_CLE_YAHOO</b> :</p>
+    <button class="btn second" id="b-cle-y">Afficher la clé du moteur Yahoo</button>
+    <div id="cle-y" class="cache" style="margin-top:10px"><input type="text" id="t-cle-y" readonly style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px">
+      <div style="margin-top:8px"><button class="btn petit" id="b-copier-y">Copier la clé</button></div></div></div>
 </section>
 </main>
 </div>
@@ -190,11 +199,14 @@ const NOMS={pub:"Publicité",facture:"Facture",facture_portail:"Facture portail"
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // ---------- liaison avec le script Google ----------
-const LECTURES=["tableau","activite","factures","reglages","liste","consignes"];
+const LECTURES=["tableau","activite","factures","reglages","liste","consignes","cleYahoo"];
+const PAR_COMPTE=["tableau","activite","consignes","enregistrerConsignes","simulation","automatique"];
+let COMPTE=localStorage.getItem("trimail_compte")||"gmail";const VUES_COMPTE=["tableau","activite","consignes"];
 function lireConfig(){try{return JSON.parse(localStorage.getItem("trimail")||"null");}catch(e){return null;}}
 function decoderConfig(texte){const m=String(texte).match(/config=([A-Za-z0-9_\-=]+)/);const b=(m?m[1]:String(texte).trim()).replace(/-/g,"+").replace(/_/g,"/");
   const c=JSON.parse(decodeURIComponent(escape(atob(b))));if(!c.url||!c.cle)throw new Error("lien incomplet");return c;}
 async function api(action,donnees={}){const c=lireConfig();if(!c)throw new Error("appli non configurée");
+  if(PAR_COMPTE.includes(action))donnees={compte:COMPTE,...donnees};
   let r;
   if(LECTURES.includes(action)){r=await fetch(c.url+"?"+new URLSearchParams({action,cle:c.cle,...donnees}));}
   else{r=await fetch(c.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,cle:c.cle,...donnees})});}
@@ -204,19 +216,24 @@ function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("vu");clea
 const dateFr=s=>{if(!s)return"—";const d=new Date(s);return d.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"})+" "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});};
 let D={},filtre="tout",listeCourante="purge";
 
-$$("nav button").forEach(b=>b.onclick=()=>{$$("nav button").forEach(x=>x.classList.remove("actif"));b.classList.add("actif");
-  $$("main section").forEach(s=>s.classList.add("cache"));$("#v-"+b.dataset.vue).classList.remove("cache");window.scrollTo(0,0);
-  ({tableau:chargerTableau,activite:chargerActivite,factures:chargerFactures,listes:chargerListe,reglages:chargerReglages,consignes:chargerConsignes})[b.dataset.vue]();});
+let VUE="tableau";
+const CHARGER=()=>({tableau:chargerTableau,activite:chargerActivite,factures:chargerFactures,listes:chargerListe,reglages:chargerReglages,consignes:chargerConsignes})[VUE]();
+$$("nav button").forEach(b=>b.onclick=()=>{$$("nav button").forEach(x=>x.classList.remove("actif"));b.classList.add("actif");VUE=b.dataset.vue;
+  $$("main section").forEach(s=>s.classList.add("cache"));$("#v-"+VUE).classList.remove("cache");window.scrollTo(0,0);majComptes();CHARGER();});
+function majComptes(){$("#comptes").classList.toggle("cache",!VUES_COMPTE.includes(VUE));$$("[data-compte]").forEach(b=>b.classList.toggle("actif",b.dataset.compte===COMPTE));
+  const y=COMPTE==="yahoo";$$("[data-cmd]").forEach(b=>b.classList.toggle("cache",y));$("#b-ouvrir").classList.toggle("cache",y);$("#b-ouvrir-y").classList.toggle("cache",!y);}
+$$("[data-compte]").forEach(b=>b.onclick=()=>{if(COMPTE===b.dataset.compte)return;COMPTE=b.dataset.compte;localStorage.setItem("trimail_compte",COMPTE);filtre="tout";majComptes();CHARGER();});
 
 async function chargerTableau(){
   let d; try{d=await api("tableau");}catch(e){$("#sous-tableau").textContent="Erreur : "+e.message;return;}
+  const Y=d.compte==="yahoo",NB=Y?"Yahoo":"Gmail";
   $("#pied").innerHTML=esc(d.adresse)+"<br>"+(d.simulation?"Mode simulation":"Mode réel");
   $("#sous-tableau").textContent=d.dernier_passage?"Dernier passage : "+dateFr(d.dernier_passage):"Aucun passage enregistré pour l'instant.";
   const b=$("#bandeau");b.className="bandeau "+(d.simulation?"sim":"reel");
-  b.innerHTML=(d.simulation?`<div><b>Mode simulation</b><div class="doux">Analyse sans rien modifier dans Gmail.</div></div>`
+  b.innerHTML=(d.simulation?`<div><b>Mode simulation</b><div class="doux">Analyse sans rien modifier dans ${NB}.</div></div>`
     :`<div><b>Mode réel actif</b><div class="doux">Tri, suppression des pubs et rangement des factures.</div></div>`)
     +`<label class="inter"><input type="checkbox" id="i-reel" ${d.simulation?"":"checked"}><span></span></label>`;
-  $("#i-reel").onchange=async e=>{if(e.target.checked&&!confirm("Passer en mode réel ? Les publicités seront réellement mises à la corbeille.")){e.target.checked=false;return;}
+  $("#i-reel").onchange=async e=>{if(e.target.checked&&!confirm(`Passer ${NB} en mode réel ? Les publicités seront réellement mises à la corbeille.`)){e.target.checked=false;return;}
     await api("simulation",{actif:!e.target.checked});toast(e.target.checked?"Mode réel activé":"Retour en simulation");chargerTableau();};
   const a=d.aujourdhui||{},s=d.semaine||{};
   $("#k-pub").textContent=a.pub||0;$("#k-fac").textContent=a.facture||0;$("#k-por").textContent=s.facture_portail||0;$("#k-aut").textContent=a.autre||0;
@@ -224,7 +241,9 @@ async function chargerTableau(){
   const max=Math.max(1,...d.jours.map(j=>seg.reduce((t,[k])=>t+(j[k]||0),0)));
   $("#graph").innerHTML=d.jours.map(j=>{const tot=seg.reduce((t,[k])=>t+(j[k]||0),0);
     return `<div class="col"><div class="doux">${tot||""}</div><div class="pile" style="height:${Math.max(4,tot/max*115)}px">${seg.map(([k,c])=>j[k]?`<div style="height:${j[k]/tot*100}%;background:${c}"></div>`:"").join("")}</div><div class="jour">${new Date(j.jour+"T12:00").toLocaleDateString("fr-FR",{weekday:"short",day:"numeric"})}</div></div>`}).join("");
-  $("#auto").innerHTML=`<div class="ligne"><div><b>Tri toutes les 5 minutes</b><div class="doux">${d.automatique?"Actif, même PC éteint":"En pause"}</div></div><label class="inter"><input type="checkbox" id="i-auto" ${d.automatique?"checked":""}><span></span></label></div>
+  if(Y){const v=d.vu_il_y_a_min;$("#auto").innerHTML=`<div class="ligne"><div><b>Tri toutes les 10 minutes</b><div class="doux">${d.automatique?(v===null?"En attente du premier passage du moteur Yahoo":"Actif · dernier contact il y a "+(v<1?"moins d'une minute":v+" min")+(v>45?" ⚠️ moteur silencieux":"")):"En pause"}</div></div><label class="inter"><input type="checkbox" id="i-auto" ${d.automatique?"checked":""}><span></span></label></div>
+    <div class="ligne"><div><b>Résumés 7h30 et 19h</b><div class="doux">Inclus dans les résumés Gmail</div></div></div>`;}
+  else $("#auto").innerHTML=`<div class="ligne"><div><b>Tri toutes les 5 minutes</b><div class="doux">${d.automatique?"Actif, même PC éteint":"En pause"}</div></div><label class="inter"><input type="checkbox" id="i-auto" ${d.automatique?"checked":""}><span></span></label></div>
     <div class="ligne"><div><b>Résumés 7h30 et 19h</b><div class="doux">${d.resumes?"Actifs (mail + notification)":"Non installés : lancer « installer »"}</div></div></div>`;
   $("#i-auto").onchange=async e=>{await api("automatique",{actif:e.target.checked});toast(e.target.checked?"Tri automatique réactivé":"Tri automatique en pause");chargerTableau();};
 }
@@ -246,7 +265,7 @@ function afficherActivite(){const q=$("#recherche").value.toLowerCase();
     else if(e.action==="consigne")det=`<div class="doux">${esc(d.consigne||"")}</div>`;
     else if(e.action==="pub")det=`<div class="doux">${esc((d.raisons||[]).join(", "))}</div>`;
     let btn="";if(e.action==="pub"||e.action==="ajout_purge"){btn=`<button class="btn second petit" data-proteger="${esc(e.expediteur)}">Pas une pub</button>`;
-      if(e.action==="pub"&&e.simulation==="non"&&e.fil)btn+=` <button class="btn second petit" data-restaurer="${esc(e.fil)}" data-exp="${esc(e.expediteur)}">Restaurer</button>`;}
+      if(e.action==="pub"&&e.simulation==="non"&&e.fil&&COMPTE==="gmail")btn+=` <button class="btn second petit" data-restaurer="${esc(e.fil)}" data-exp="${esc(e.expediteur)}">Restaurer</button>`;}
     return `<div class="elem"><div class="haut"><span class="etiq e-${e.action}">${NOMS[e.action]||e.action}</span><span class="doux">${dateFr(e.horodatage)}${e.simulation==="oui"?" · simulation":""}</span></div>
       <b>${esc(e.nom||e.expediteur||"")}</b> ${e.nom&&e.expediteur?`<span class="doux">${esc(e.expediteur)}</span>`:""}<div class="sujet">${esc(e.sujet||"")}</div>${det}${btn?`<div style="margin-top:8px">${btn}</div>`:""}</div>`}).join("")
     ||`<div class="chargement">Rien à afficher.</div>`;
@@ -276,13 +295,22 @@ const CHAMPS=[["SEUIL_PUB","Sévérité anti-pub","4 = prudent, 3 = plus sévèr
 async function chargerReglages(){const r=await api("reglages");
   $("#form-reglages").innerHTML=CHAMPS.map(([k,l,a,t])=>t==="bool"?`<div class="ligne"><b>${l}</b><label class="inter"><input type="checkbox" data-r="${k}" ${/^(oui|yes|1|vrai|true)$/i.test(r[k])?"checked":""}><span></span></label></div>`
    :`<div class="champ"><label>${l}</label><input type="${t}" data-r="${k}" value="${esc(r[k])}">${a?`<div class="doux">${a}</div>`:""}</div>`).join("");}
+$("#b-cle-y").onclick=async()=>{try{const r=await api("cleYahoo");$("#t-cle-y").value=r.cle;$("#cle-y").classList.remove("cache");}catch(e){toast("Erreur : "+e.message);}};
+$("#b-copier-y").onclick=async()=>{try{await navigator.clipboard.writeText($("#t-cle-y").value);toast("Clé copiée");}catch(e){$("#t-cle-y").select();toast("Sélectionne et copie la clé");}};
 $("#b-reglages").onclick=async()=>{const v={};$$("[data-r]").forEach(i=>v[i.dataset.r]=i.type==="checkbox"?(i.checked?"oui":"non"):i.value);await api("enregistrerReglages",{valeurs:v});toast("Réglages enregistrés");};
 
 // ---------- consignes ----------
 let CONSIGNES=[];
 const TXT_ACTION={garder:"le garder",corbeille:"le mettre à la corbeille",ranger:"le ranger dans",ranger_archiver:"le ranger (et le retirer de la boîte) dans",etoile:"lui mettre une étoile"};
 function phrase(c){return `Si ${c.champ==="objet"?"l'objet":"l'expéditeur"} contient « <b>${esc(c.contient)}</b> » → ${TXT_ACTION[c.action]||c.action}${c.libelle&&c.action.startsWith("ranger")?" <b>"+esc(c.libelle)+"</b>":""}`;}
-async function chargerConsignes(){
+function majFormConsigne(){const y=COMPTE==="yahoo";
+  $("#sous-consignes").textContent=`Tes règles personnelles pour la boîte ${y?"Yahoo":"Gmail"}, appliquées avant toutes les autres à chaque nouveau mail.`;
+  const o=$('#c-action option[value="ranger_archiver"]');o.hidden=y;o.disabled=y;if(y&&$("#c-action").value==="ranger_archiver")$("#c-action").value="ranger";
+  $('#c-action option[value="ranger"]').textContent=y?"le ranger dans un dossier Yahoo":"le ranger dans un libellé";
+  $("#c-lib-titre").textContent=y?"Dossier Yahoo":"Libellé";$("#c-libelle").placeholder=y?"ex. Famille":"ex. Mail/Famille";
+  $("#c-lib-aide").textContent=y?"Choisis un dossier existant ou tape un nouveau nom : il sera créé.":"Choisis un libellé existant ou tape un nouveau nom : il sera créé.";
+  $("#c-bloc-lib").classList.toggle("cache",!$("#c-action").value.startsWith("ranger"));}
+async function chargerConsignes(){majFormConsigne();$("#l-consignes").innerHTML=`<div class="chargement"><span class="spin"></span></div>`;
   try{const r=await api("consignes");CONSIGNES=r.consignes||[];
     $("#c-libelles").innerHTML=(r.libelles||[]).map(l=>`<option value="${esc(l)}">`).join("");afficherConsignes();}
   catch(e){$("#l-consignes").innerHTML=`<div class="chargement">Erreur : ${esc(e.message)}</div>`;}}
@@ -297,7 +325,7 @@ $("#b-consigne").onclick=async()=>{
   const c={champ:$("#c-champ").value,contient:$("#c-texte").value.trim(),action:$("#c-action").value,libelle:$("#c-libelle").value.trim()};
   if(!c.contient){$("#e-consigne").textContent="Indique le texte à rechercher.";return;}
   if(c.action.startsWith("ranger")&&!c.libelle){$("#e-consigne").textContent="Indique le libellé.";return;}
-  if(c.action.startsWith("ranger")&&!c.libelle.startsWith("Mail/"))c.libelle="Mail/"+c.libelle;
+  if(COMPTE==="gmail"&&c.action.startsWith("ranger")&&!c.libelle.startsWith("Mail/"))c.libelle="Mail/"+c.libelle;
   $("#e-consigne").innerHTML=`<span class="spin"></span> Enregistrement…`;
   try{CONSIGNES=await api("enregistrerConsignes",{consignes:[...CONSIGNES,c]});afficherConsignes();
     $("#c-texte").value="";$("#c-libelle").value="";$("#e-consigne").textContent="";toast("Consigne ajoutée : appliquée aux prochains mails");}
@@ -308,7 +336,7 @@ function demarrer(){
   if(!lireConfig()&&location.hash.includes("config=")&&localStorage.getItem("trimail_ignore")!==location.hash){
     try{localStorage.setItem("trimail",JSON.stringify(decoderConfig(location.hash)));}catch(e){}}
   if(!lireConfig()){$("#config").classList.remove("cache");$("#appli").classList.add("cache");return;}
-  $("#config").classList.add("cache");$("#appli").classList.remove("cache");chargerTableau();}
+  $("#config").classList.add("cache");$("#appli").classList.remove("cache");majComptes();chargerTableau();}
 $("#b-config").onclick=()=>{try{localStorage.removeItem("trimail_ignore");localStorage.setItem("trimail",JSON.stringify(decoderConfig($("#t-config").value)));demarrer();}catch(e){$("#e-config").textContent="Lien non reconnu : "+e.message;}};
 $("#b-oublier").onclick=()=>{if(confirm("Déconnecter cet iPhone ? Il faudra rouvrir le lien du mail TriMail.")){localStorage.removeItem("trimail");localStorage.setItem("trimail_ignore",location.hash);demarrer();}};
 demarrer();setInterval(()=>{if(!$("#v-tableau").classList.contains("cache")&&!document.hidden)chargerTableau();},60000);
