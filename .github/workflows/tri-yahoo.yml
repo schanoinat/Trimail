@@ -1,0 +1,45 @@
+name: Tri Yahoo
+
+# Tri de la boîte Yahoo toutes les 10 minutes (GitHub peut décaler un peu les passages).
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # uniquement pour le fichier yahoo/vivant.txt (voir plus bas)
+
+concurrency:
+  group: tri-yahoo
+  cancel-in-progress: false
+
+jobs:
+  tri:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Trier la boîte Yahoo
+        env:
+          YAHOO_ADRESSE: ${{ secrets.YAHOO_ADRESSE }}
+          YAHOO_MOT_DE_PASSE: ${{ secrets.YAHOO_MOT_DE_PASSE }}
+          TRIMAIL_URL: ${{ secrets.TRIMAIL_URL }}
+          TRIMAIL_CLE_YAHOO: ${{ secrets.TRIMAIL_CLE_YAHOO }}
+        run: python yahoo/tri_yahoo.py
+      # GitHub arrête les tâches programmées d'un dépôt sans activité depuis 60 jours :
+      # une fois par mois, on met à jour ce petit fichier pour garder le tri actif.
+      - name: Garder le tri actif
+        if: always()
+        run: |
+          mois=$(date -u +%Y-%m)
+          if [ "$(cat yahoo/vivant.txt 2>/dev/null)" != "$mois" ]; then
+            echo "$mois" > yahoo/vivant.txt
+            git config user.name "TriMail"
+            git config user.email "trimail@users.noreply.github.com"
+            git add yahoo/vivant.txt
+            git commit -m "Tri Yahoo : toujours actif ($mois)"
+            git push
+          fi
