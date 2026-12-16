@@ -462,8 +462,9 @@ def main():
         imap.login(adresse, mdp)
     except Exception as e:
         appel_google(url, cle, 'yahooRapport', {'evenements': [{'action': 'erreur',
-                     'detail': 'connexion à Yahoo impossible (' + type(e).__name__ + ') : vérifier le mot de passe d\'application'}]})
-        print('Connexion Yahoo impossible :', type(e).__name__)
+                     'detail': 'connexion à Yahoo impossible (' + type(e).__name__ + ' : ' + str(e)[:200] + ') : vérifier le mot de passe d\'application'}]})
+        # le message du serveur Yahoo ne contient pas l'adresse : on peut l'afficher
+        print('Connexion Yahoo impossible :', type(e).__name__, re.sub(r'\S+@\S+', '[adresse]', str(e))[:200])
         return 1
     try:
         stats, evts, etat, dossiers = passage(imap, cfg, adresse)
