@@ -255,7 +255,8 @@ class Boite:
                     self.speciaux[s] = nom
         self.speciaux.setdefault('\\Trash', 'Trash')
         self.speciaux.setdefault('\\Junk', 'Bulk')
-        self.peut_move = b'MOVE' in b' '.join(getattr(imap, 'capabilities', ()) or ()) or 'MOVE' in str(getattr(imap, 'capabilities', ''))
+        capa = [c.decode() if isinstance(c, bytes) else str(c) for c in (getattr(imap, 'capabilities', ()) or ())]
+        self.peut_move = 'MOVE' in [c.upper() for c in capa]
 
     @staticmethod
     def q(nom):
